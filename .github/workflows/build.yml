@@ -15,12 +15,11 @@ jobs:
           gradle-version: '8.7'
       - name: Unzip and build
         run: |
-          unzip -byhim-android-native-v2.zip
-          cd BYHIM-Native-src
-          rm -f local.properties
-          gradle --no-daemon :app:assembleRelease
+          unzip -q byhim-android-native-v2.zip
+          cd byhim
+          gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: BYHIM-APK
-          path: BYHIM-Native-src/app/build/outputs/apk/release/*.apk
+          path: byhim/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
