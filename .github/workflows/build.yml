@@ -15,7 +15,7 @@ jobs:
           gradle-version: '8.7'
       - name: Unzip and build
         run: |
-          unzip -oq BYHIM-Native-redesign-v4-src.zip
+          unzip -byhim-android-native-v2.zip
           cd BYHIM-Native-src
           rm -f local.properties
           gradle --no-daemon :app:assembleRelease
