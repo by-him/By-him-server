@@ -15,7 +15,7 @@ jobs:
           gradle-version: '8.7'
       - name: Unzip and build
         run: |
-          unzip -q byhim-android-native-v17.zip
+          unzip -q byhim-android-native-v18.zip
           cd byhim
           gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
