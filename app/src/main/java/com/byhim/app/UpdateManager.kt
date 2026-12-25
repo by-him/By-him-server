@@ -30,7 +30,7 @@ class UpdateManager(private val activity: Activity) {
         // This endpoint must be publicly reachable. Private GitHub Releases cannot be fetched
         // by an unauthenticated installed app; never embed a GitHub token in the APK.
         private const val UPDATE_JSON_URL =
-            "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
+            "https://by-him.vercel.app/app/update.json"
         private const val PREFS = "byhim_update_state"
         private const val PREF_LAST_PROMPTED = "last_prompted_version"
     }
@@ -107,7 +107,7 @@ class UpdateManager(private val activity: Activity) {
                 prefs.edit().putInt(PREF_LAST_PROMPTED, release.versionCode).apply()
                 startDownload(release)
             }
-            .setNegativeButton("لاحقاً", null)
+            .setNegativeButton("لاحقاً") { _, _ -> prefs.edit().putInt(PREF_LAST_PROMPTED, release.versionCode).apply() }
             .show()
     }
 
