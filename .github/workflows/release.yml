@@ -39,11 +39,14 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
-          packages: |
-            platforms;android-34
-            build-tools;34.0.0
-            platform-tools
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-34"
+          sdkmanager "build-tools;34.0.0"
+          sdkmanager "platform-tools"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -92,7 +95,9 @@ jobs:
             -passin "env:KEYSTORE_PASSWORD" -noout >/dev/null
 
       - name: Build signed Release APK
+        shell: bash
         run: |
+          set -euo pipefail
           ./gradlew --no-daemon clean assembleRelease \
             -PreleaseVersionCode="$VERSION_CODE" \
             -PreleaseVersionName="$VERSION_NAME"
