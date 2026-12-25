@@ -1,0 +1,68 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orElse("26").get().toInt()
+val releaseVersionName = providers.gradleProperty("releaseVersionName").orElse("0.26").get()
+
+android {
+    namespace = "com.byhim.app"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.byhim.app"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
+    }
+
+    signingConfigs {
+        if (!releaseStorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseStorePath)
+                storeType = "pkcs12"
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            isDebuggable = true
+            isMinifyEnabled = false
+        }
+        getByName("release") {
+            isMinifyEnabled = false
+            if (!releaseStorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+// Fail closed: never produce an accidentally unsigned or debug-signed release APK.
+gradle.taskGraph.whenReady {
+    val isReleaseBuild = allTasks.any { it.name.contains("Release", ignoreCase = true) && it.name.startsWith("assemble") }
+    if (isReleaseBuild && (releaseStorePath.isNullOrBlank() || releaseStorePassword.isNullOrBlank() ||
+            releaseKeyAlias.isNullOrBlank() || releaseKeyPassword.isNullOrBlank())) {
+        throw GradleException("Release signing secrets are missing. Configure the four ANDROID_* environment variables.")
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core:1.12.0")
+}
