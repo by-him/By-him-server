@@ -131,6 +131,10 @@ class IntroView(context: Context) : View(context) {
             quadTo(x, y, x, y - r)
         }, fill)
 
+        val t = Paint(fill).apply {
+            typeface = face
+            textAlign = Paint.Align.CENTER
+        }
         when (if (done) 4 else i) {
             0 -> {
                 c.drawPath(Path().apply {
@@ -162,10 +166,6 @@ class IntroView(context: Context) : View(context) {
                 stroke(5f, 43f, -55f, 42f, -42f, 55f, -43f)
             }
             2 -> {
-                val t = Paint(fill).apply {
-                    typeface = face
-                    textAlign = Paint.Align.CENTER
-             }
             }
              3 -> {
                 font(t, 54f, 700)
