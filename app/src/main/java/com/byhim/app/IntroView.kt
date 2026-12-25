@@ -166,10 +166,8 @@ class IntroView(context: Context) : View(context) {
                 stroke(5f, 43f, -55f, 42f, -42f, 55f, -43f)
             }
             2 -> {
-            }
-             3 -> {
                 font(t, 54f, 700)
-                c.drawText("ASSHOLE", 0f, 21f, t)
+                c.drawText("JIN", 0f, 21f, t)
                 spark(36f, -38f, 17f)
                 spark(19f, -49f, 7f)
                 spark(-37f, 38f, 11f)
@@ -218,7 +216,7 @@ class IntroView(context: Context) : View(context) {
         for (y in 0 until bh step 3) {
             for (x in 0 until bw step 3) {
                 if (Color.alpha(bmp.getPixel(x, y)) > 128) {
-                    pts.add(PointF(x.toFloat(), y.toFloat()))
+                    pts.add(PointF(x.toFloat(), y.toFloat() + h * .17f))
                 }
             }
         }
@@ -284,8 +282,8 @@ class IntroView(context: Context) : View(context) {
 
         if (ready) {
             val rad = min(w * .74f, h * .6f * .62f) * .8f
-            paint.shader = RadialGradient(w / 2, h * .3f, rad, 0x33000000, 0, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, w, h * .6f, paint)
+            paint.shader = RadialGradient(w / 2, h * .47f, rad, 0x33000000, 0, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h * .78f, paint)
             paint.shader = null
         }
 
@@ -605,7 +603,7 @@ class IntroView(context: Context) : View(context) {
                 downY = y
                 downAt = e.eventTime
                 held = true
-                if (y < h * .6f) finger = PointF(x, y)
+                if (y < h * .72f) finger = PointF(x, y)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (finger != null) finger = PointF(x, y)
