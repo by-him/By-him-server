@@ -166,6 +166,7 @@ class IntroView(context: Context) : View(context) {
                     typeface = face
                     textAlign = Paint.Align.CENTER
              }
+            }
              3 -> {
                 font(t, 54f, 700)
                 c.drawText("ASSHOLE", 0f, 21f, t)
