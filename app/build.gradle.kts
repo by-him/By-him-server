@@ -7,8 +7,8 @@ val releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orElse("24").get().toInt()
-val releaseVersionName = providers.gradleProperty("releaseVersionName").orElse("0.24").get()
+val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orElse("25").get().toInt()
+val releaseVersionName = providers.gradleProperty("releaseVersionName").orElse("0.25").get()
 
 android {
     namespace = "com.byhim.app"
