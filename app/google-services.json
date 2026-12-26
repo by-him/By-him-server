@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "59834457864",
+    "firebase_url": "https://omqr-8a2ba-default-rtdb.firebaseio.com",
+    "project_id": "omqr-8a2ba",
+    "storage_bucket": "omqr-8a2ba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:59834457864:android:f139b462084411839e96bd",
+        "android_client_info": {
+          "package_name": "com.byhim.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "59834457864-b04hj2du3tiil2bfjbmkuastlqrgjbee.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9E9M_o6_b9pnBYDXeEfis241rihe_J0k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "59834457864-b04hj2du3tiil2bfjbmkuastlqrgjbee.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

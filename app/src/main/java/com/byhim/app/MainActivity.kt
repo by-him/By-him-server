@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import com.google.firebase.messaging.FirebaseMessaging
 
 class MainActivity : Activity() {
 
@@ -22,6 +23,10 @@ class MainActivity : Activity() {
 
         intro = IntroView(this)
         setContentView(intro)
+
+        // إشعارات فورية لكل الطلاب
+        PushService.createChannel(this)
+        FirebaseMessaging.getInstance().subscribeToTopic(PushService.TOPIC)
 
         updateManager = UpdateManager(this)
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
