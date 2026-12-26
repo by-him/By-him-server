@@ -214,12 +214,15 @@ jobs:
           git clone "https://x-access-token:$SITE_TOKEN@github.com/by-him/by-him-download.git" "$RUNNER_TEMP/site"
           mkdir -p "$RUNNER_TEMP/site/app"
           cp "release-assets/ByHim-v$VERSION_CODE.apk" "$RUNNER_TEMP/site/app/ByHim.apk"
-          jq '.apkUrl = "https://by-him-download-94px.vercel.app/app/ByHim.apk?v=\(.versionCode)"' \
+          # A separate file per version, so an open update screen never gets a different APK.
+          cp "release-assets/ByHim-v$VERSION_CODE.apk" "$RUNNER_TEMP/site/app/ByHim-v$VERSION_CODE.apk"
+          ls "$RUNNER_TEMP"/site/app/ByHim-v*.apk | sort -V | head -n -3 | xargs -r rm -f
+          jq '.apkUrl = "https://by-him-download-94px.vercel.app/app/ByHim-v\(.versionCode).apk"' \
             release-assets/update.json > "$RUNNER_TEMP/site/app/update.json"
           cd "$RUNNER_TEMP/site"
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          git add app
+          git add -A app
           git diff --cached --quiet || git commit -m "release $VERSION_NAME"
           git push
 
@@ -243,7 +246,7 @@ jobs:
                   "topic": "all",
                   "notification": {"title": "تحديث جديد من BY HIM",
                                    "body": os.environ.get("TITLE") or "دوس هنا عشان تحدّث"},
-                  "android": {"priority": "HIGH"}}})
+                  "android": {"priority": "HIGH", "notification": {"tag": "byhim-update"}}}})
           print(r.status_code, r.text)
           r.raise_for_status()
           PY

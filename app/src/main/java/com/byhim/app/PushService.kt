@@ -39,6 +39,8 @@ class PushService : FirebaseMessagingService() {
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(System.currentTimeMillis().toInt(), notification)
+        val tag = message.notification?.tag
+        val id = if (tag != null) 0 else System.currentTimeMillis().toInt()
+        getSystemService(NotificationManager::class.java).notify(tag, id, notification)
     }
 }

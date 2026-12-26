@@ -33,10 +33,13 @@ class UpdateManager(private val activity: Activity) {
         )
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
+        private const val PREF_SHA = "download_sha"
         private const val CHECK_EVERY_MS = 60_000L
     }
 
     private val executor = Executors.newSingleThreadExecutor()
+    // Separate, so verifying a file never waits behind a slow update check.
+    private val verifier = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -61,6 +64,7 @@ class UpdateManager(private val activity: Activity) {
     private var skippedVersion = 0
 
     private var resumedBefore = false
+    private var resumed = false
 
     private val watcher = object : Runnable {
         override fun run() {
@@ -81,6 +85,7 @@ class UpdateManager(private val activity: Activity) {
         activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
                 if (a !== activity) return
+                resumed = true
                 main.removeCallbacks(watcher)
                 // The first launch already checks after the intro.
                 if (resumedBefore) main.post(watcher) else main.postDelayed(watcher, CHECK_EVERY_MS)
@@ -88,12 +93,17 @@ class UpdateManager(private val activity: Activity) {
             }
 
             override fun onActivityPaused(a: Activity) {
-                if (a === activity) main.removeCallbacks(watcher)
+                if (a !== activity) return
+                resumed = false
+                main.removeCallbacks(watcher)
             }
 
             override fun onActivityDestroyed(a: Activity) {
                 if (a !== activity) return
                 main.removeCallbacks(watcher)
+                stopPolling()
+                view?.destroy()
+                view = null
                 activity.application.unregisterActivityLifecycleCallbacks(this)
             }
 
@@ -110,11 +120,15 @@ class UpdateManager(private val activity: Activity) {
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
+    private fun latest(): ReleaseInfo? = UPDATE_URLS.mapNotNull { fetch(it) }.maxByOrNull { it.versionCode }
+
     fun checkForUpdate() {
+        if (view != null) return
         executor.execute {
-            val found = UPDATE_URLS.mapNotNull { fetch(it) }.maxByOrNull { it.versionCode } ?: return@execute
+            val found = latest() ?: return@execute
             if (found.versionCode <= currentVersionCode()) {
                 apk.delete()
+                forgetDownload() // the installed version no longer needs its downloaded file
                 return@execute
             }
             val ready = apk.exists() && runCatching { sha256(Uri.fromFile(apk)) }.getOrNull() == found.sha256
@@ -161,29 +175,56 @@ class UpdateManager(private val activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed || view != null || found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
-        val screen = UpdateView(activity).apply {
-            fromVersion = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull().orEmpty()
+        val screen = try {
+            UpdateView(activity)
+        } catch (e: Exception) {
+            android.util.Log.w("BYHIM_UPDATE", "No WebView: ${e.message}")
+            return
+        }
+        screen.apply {
             toVersion = found.versionName
             changelog = found.changelog
             if (ready) state = UpdateView.State.READY
+            onOpened = { if (view === screen) onVisibility(true) }
             onPrimary = {
                 when (state) {
+                    UpdateView.State.AVAILABLE -> startDownload()
+                    UpdateView.State.FAILED -> retry()
                     UpdateView.State.PERMISSION -> openPermission()
                     UpdateView.State.READY -> install()
-                    else -> startDownload()
+                    else -> {}
                 }
             }
             onSecondary = { if (state == UpdateView.State.DOWNLOADING) cancelDownload() else dismiss() }
+            onGone = { if (view === screen) dismiss() }
         }
         view = screen
         activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        main.postDelayed({ if (view === screen) onVisibility(true) }, 700)
+    }
+
+    /** Reads update.json again: a newer release may have replaced the one on screen. */
+    private fun retry() {
+        val screen = view ?: return
+        screen.state = UpdateView.State.CHECKING
+        executor.execute {
+            val found = latest()
+            main.post {
+                if (view !== screen) return@post
+                if (found == null) return@post fail("مفيش اتصال، اتأكد من الإنترنت")
+                if (found.versionCode <= currentVersionCode()) return@post dismiss()
+                release = found
+                prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
+                screen.toVersion = found.versionName
+                screen.changelog = found.changelog
+                startDownload()
+            }
+        }
     }
 
     /** "Later": hide for now; the screen comes back on the next launch. */
     private fun dismiss() {
         skippedVersion = release?.versionCode ?: 0
-        view?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        view?.let { (it.parent as? ViewGroup)?.removeView(it); it.post { it.destroy() } }
         view = null
         onVisibility(false)
         askNotifications()
@@ -192,24 +233,44 @@ class UpdateManager(private val activity: Activity) {
     /** Returns true when the update screen handled the back button. */
     fun onBack(): Boolean {
         val screen = view ?: return false
-        if (screen.state != UpdateView.State.DOWNLOADING && screen.state != UpdateView.State.VERIFYING) dismiss()
+        val busy = listOf(UpdateView.State.CHECKING, UpdateView.State.DOWNLOADING, UpdateView.State.VERIFYING, UpdateView.State.INSTALLING)
+        if (screen.state !in busy) dismiss()
         return true
+    }
+
+    /** Status of a saved download, or null if Android no longer has it. */
+    private fun downloadStatus(id: Long): Int? =
+        manager.query(DownloadManager.Query().setFilterById(id))?.use {
+            if (it.moveToFirst()) it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) else null
+        }
+
+    private fun forgetDownload() {
+        val old = prefs.getLong(PREF_DOWNLOAD, -1L)
+        if (old != -1L) runCatching { manager.remove(old) }
+        prefs.edit().remove(PREF_DOWNLOAD).remove(PREF_SHA).apply()
     }
 
     private fun startDownload() {
         val target = release ?: return
         try {
+            stopPolling()
+            // Continue the same file if it is already downloading or downloaded.
             val old = prefs.getLong(PREF_DOWNLOAD, -1L)
-            if (old != -1L) manager.remove(old)
-            val request = DownloadManager.Request(Uri.parse(target.apkUrl))
-                .setTitle("تحديث BY HIM ${target.versionName}")
-                .setMimeType("application/vnd.android.package-archive")
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
-                .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${target.versionName}.apk")
-            downloadId = manager.enqueue(request)
-            prefs.edit().putLong(PREF_DOWNLOAD, downloadId).apply()
-            view?.apply { progress = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
+            val status = if (old != -1L && prefs.getString(PREF_SHA, null) == target.sha256) downloadStatus(old) else null
+            if (status != null && status != DownloadManager.STATUS_FAILED) {
+                downloadId = old
+            } else {
+                forgetDownload()
+                val request = DownloadManager.Request(Uri.parse(target.apkUrl))
+                    .setTitle("تحديث BY HIM ${target.versionName}")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setAllowedOverMetered(true)
+                    .setAllowedOverRoaming(false)
+                    .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${target.versionName}.apk")
+                downloadId = manager.enqueue(request)
+                prefs.edit().putLong(PREF_DOWNLOAD, downloadId).putString(PREF_SHA, target.sha256).apply()
+            }
+            view?.apply { fraction = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
             poll = object : Runnable {
                 override fun run() { pollOnce(target, this) }
             }.also { main.post(it) }
@@ -218,29 +279,38 @@ class UpdateManager(private val activity: Activity) {
         }
     }
 
+    private fun stopPolling() {
+        poll?.let { main.removeCallbacks(it) }
+        poll = null
+    }
+
     private fun pollOnce(target: ReleaseInfo, again: Runnable) {
         manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
-            if (cursor == null || !cursor.moveToFirst()) return fail("التنزيل اتوقف")
+            if (cursor == null || !cursor.moveToFirst()) return run { forgetDownload(); fail("التنزيل اتوقف") }
             fun long(name: String) = cursor.getLong(cursor.getColumnIndexOrThrow(name))
             val status = long(DownloadManager.COLUMN_STATUS).toInt()
             val done = long(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             val total = long(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
             if (total > 0) view?.apply {
-                progress = (done.toFloat() / total).coerceIn(0f, 1f)
-                detail = "%.1f من %.1f ميجا".format(done / 1048576f, total / 1048576f)
+                fraction = (done.toFloat() / total).coerceIn(0f, 1f)
+                detail = "%.1f من %.1f ميجا".format(java.util.Locale.US, done / 1048576f, total / 1048576f)
             }
             if (status == DownloadManager.STATUS_PAUSED) view?.detail = "مستنيين الإنترنت يرجع…"
             when (status) {
                 DownloadManager.STATUS_SUCCESSFUL -> verify(target)
-                DownloadManager.STATUS_FAILED -> fail("التنزيل فشل (رمز ${long(DownloadManager.COLUMN_REASON)})")
+                DownloadManager.STATUS_FAILED -> {
+                    val reason = long(DownloadManager.COLUMN_REASON)
+                    forgetDownload()
+                    fail("التنزيل فشل (رمز $reason)")
+                }
                 else -> main.postDelayed(again, 400)
             }
         }
     }
 
     private fun cancelDownload() {
-        poll?.let { main.removeCallbacks(it) }
-        manager.remove(downloadId)
+        stopPolling()
+        forgetDownload()
         view?.state = UpdateView.State.AVAILABLE
     }
 
@@ -260,7 +330,7 @@ class UpdateManager(private val activity: Activity) {
 
     private fun verify(target: ReleaseInfo) {
         view?.apply { detail = "ثواني وهيبقى جاهز"; state = UpdateView.State.VERIFYING }
-        executor.execute {
+        verifier.execute {
             try {
                 val uri = requireNotNull(manager.getUriForDownloadedFile(downloadId))
                 require(sha256(uri) == target.sha256)
@@ -273,14 +343,14 @@ class UpdateManager(private val activity: Activity) {
                     install()
                 }
             } catch (e: Exception) {
-                main.post { fail("الملف مش سليم، جرّب تنزّله تاني") }
+                main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
             }
         }
     }
 
     /** Continues the install after the user returns from the permission settings. */
     fun resumePendingInstall() {
-        view?.arrive()
+        if (view?.state == UpdateView.State.INSTALLING) view?.state = UpdateView.State.READY
         if (view?.state == UpdateView.State.PERMISSION && activity.packageManager.canRequestPackageInstalls()) {
             view?.state = UpdateView.State.READY
             install()
@@ -301,22 +371,26 @@ class UpdateManager(private val activity: Activity) {
             view?.state = UpdateView.State.PERMISSION
             return
         }
-        try {
-            val open = {
-                try {
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-            activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
-                } catch (e: Exception) {
-                    fail("تعذر فتح مثبّت Android")
-                }
+        val screen = view ?: return
+        // Android blocks opening the installer from the background; the button stays ready.
+        if (!resumed) return
+        screen.state = UpdateView.State.INSTALLING
+        main.postDelayed({
+            if (view !== screen) return@postDelayed
+            if (!resumed) {
+                screen.state = UpdateView.State.READY
+                return@postDelayed
             }
-            view?.leave(open) ?: open()
-        } catch (e: Exception) {
-            fail("تعذر فتح مثبّت Android")
-        }
+            try {
+                val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
+                activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            } catch (e: Exception) {
+                fail("تعذر فتح مثبّت Android")
+            }
+        }, 700)
     }
 
     private fun fail(message: String) {

@@ -84,8 +84,10 @@ class UpdateJob : JobService() {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .build()
-        manager.notify(JOB_ID, notification)
+        // Same tag as the Firebase push, so it replaces it instead of adding a second one.
+        manager.notify("byhim-update", 0, notification)
         prefs.edit().putInt("notified", latest).apply()
     }
 }
