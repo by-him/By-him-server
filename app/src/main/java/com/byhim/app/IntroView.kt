@@ -75,13 +75,9 @@ class IntroView(context: Context) : View(context) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
         shapes = (0..4).map { shape(it) }
         backs = pages.mapIndexed { n, page -> back(page, n) }
-        buildTexts()
-    }
-
-    private fun buildTexts() {
         layouts = (0..4).map { n ->
             val color = pages[min(n, 3)].color
-            val body = if (n == 4) news else pages[n].desc
+            val body = if (n == 4) "بنجهّزلك الباقي، استنّانا قريب." else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
@@ -187,7 +183,7 @@ class IntroView(context: Context) : View(context) {
         prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); invalidate()
     }
 
-    private fun setDone(value: Boolean) { if (value) loadStatus(); prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); invalidate() }
+    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); invalidate() }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
@@ -289,14 +285,6 @@ class IntroView(context: Context) : View(context) {
         body(c, current, descTop, entry - .14f, dir, false)
 
         if (!done) controls(c, time, age, step, barY)
-        else if (built >= 0) {
-            paint.shader = null; paint.color = alpha(Color.WHITE, .14f)
-            c.drawRoundRect(24f, barY, w - 24, barY + 8, 4f, 4f, paint)
-            paint.color = pages[3].color
-            c.drawRoundRect(w - 24 - (w - 48) * built / 100f, barY, w - 24, barY + 8, 4f, 4f, paint)
-            semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.RIGHT; semi.color = Color.WHITE
-            c.drawText("خلصنا $built%", w - 24, barY - 10, semi)
-        }
         c.restore()
         if (!done && !held && age > 2.4f) {
             progress = min(1f, progress + step / 360f)
@@ -454,23 +442,6 @@ class IntroView(context: Context) : View(context) {
         android.widget.Toast.makeText(context, if (on) "وضع التجربة اتفتح" else "وضع التجربة اتقفل", android.widget.Toast.LENGTH_SHORT).show()
         buzz()
     }
-
-    // حالة البناء من الموقع
-    private var news = "بنجهّزلك الباقي، استنّانا قريب."
-    private var built = -1
-    private fun loadStatus() = Thread {
-        runCatching {
-            val link = java.net.URL("https://by-him-download-94px.vercel.app/app/status.json").openConnection()
-                .apply { connectTimeout = 12000; readTimeout = 12000; useCaches = false }
-            val j = org.json.JSONObject(link.getInputStream().bufferedReader().use { it.readText() })
-            post {
-                built = j.optInt("progress", -1).coerceAtMost(100)
-                j.optString("last").take(120).takeIf { it.isNotBlank() }?.let { news = "آخر حاجة خلصناها: $it" }
-                if (w > 0) buildTexts()
-                touched = now; invalidate()
-            }
-        }
-    }.start()
 
     private fun buzz() {
         val v = context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
