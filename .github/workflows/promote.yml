@@ -38,10 +38,15 @@ jobs:
           info = json.loads(os.environ["FIREBASE_SA"])
           creds = service_account.Credentials.from_service_account_info(
               info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+          u = json.load(open("site/app/update.json", encoding="utf-8"))
+          points = ["• " + i["title"] for i in u.get("items", []) if i.get("title")][:4]
+          note = {"title": f"BY HIM {u['versionName']} جاهز", "body": "\n".join([u.get("title", "")] + points)}
+          if u.get("image", "").startswith("https://"):
+              note["image"] = u["image"]
           r = AuthorizedSession(creds).post(
               f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
               json={"message": {"topic": "all",
-                  "notification": {"title": "تحديث جديد من BY HIM", "body": "دوس هنا عشان تحدّث"},
+                  "notification": note,
                   "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
           r.raise_for_status()
           PY

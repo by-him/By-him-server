@@ -19,7 +19,9 @@ class PushService : FirebaseMessagingService() {
         fun createChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
             CHANNELS.forEach { (id, name) ->
-                manager.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
+                manager.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                    enableLights(true); lightColor = 0xFF9F67FF.toInt()
+                })
             }
         }
     }
@@ -37,6 +39,9 @@ class PushService : FirebaseMessagingService() {
         val builder = Notification.Builder(this, wanted?.takeIf { it in CHANNELS } ?: "news")
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
+            .setColor(0xFF9F67FF.toInt())
+            .setShowWhen(true)
+            .setGroup("byhim." + (wanted ?: "news"))
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
