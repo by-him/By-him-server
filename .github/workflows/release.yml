@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: "Android versionCode (positive number)"
+        description: "رقم الإصدار، مثال: 1.0 أو 1.1"
         required: true
         type: string
       title:
@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release
   cancel-in-progress: false
 
 jobs:
@@ -60,6 +60,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Check download site token
+        shell: bash
+        env:
+          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SITE_TOKEN" ]]; then
+            echo "::error::Missing GitHub secret SITE_TOKEN"
+            exit 1
+          fi
+          git ls-remote "https://x-access-token:$SITE_TOKEN@github.com/by-him/by-him-download.git" >/dev/null
+
       - name: Validate version and restore PKCS12 keystore
         shell: bash
         env:
@@ -77,6 +89,13 @@ jobs:
             VERSION_CODE="$INPUT_VERSION_CODE"
           fi
 
+          # 1.0 -> versionCode 10000, shown to students as 1.0
+          VERSION_NAME="0.$VERSION_CODE"
+          if [[ "$VERSION_CODE" =~ ^([0-9]+)\.([0-9]{1,2})$ ]]; then
+            VERSION_NAME="$VERSION_CODE"
+            VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100))
+          fi
+
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]] || (( VERSION_CODE < 1 )); then
             echo "Invalid versionCode."
             exit 1
@@ -89,8 +108,14 @@ jobs:
             fi
           done
 
+          LATEST="$(curl -fsSL --max-time 20 https://by-him-download-94px.vercel.app/app/update.json | jq -r '.versionCode' || echo 0)"
+          if [[ "$LATEST" =~ ^[0-9]+$ ]] && (( VERSION_CODE < LATEST )); then
+            echo "::error::Version $VERSION_NAME ($VERSION_CODE) is older than the published one ($LATEST)."
+            exit 1
+          fi
+
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=0.$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/byhim-release.p12"
           chmod 600 "$RUNNER_TEMP/byhim-release.p12"
@@ -158,7 +183,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_CODE }}
-          name: "v${{ env.VERSION_CODE }} - ${{ inputs.title || 'BY HIM' }}"
+          name: "v${{ env.VERSION_NAME }} - ${{ inputs.title || 'BY HIM' }}"
           body: ${{ inputs.details }}
           generate_release_notes: true
           fail_on_unmatched_files: true
@@ -193,7 +218,7 @@ jobs:
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add app
-          git commit -m "release v$VERSION_CODE"
+          git diff --cached --quiet || git commit -m "release $VERSION_NAME"
           git push
 
       - name: Remove temporary signing material
