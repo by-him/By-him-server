@@ -250,7 +250,7 @@ open class PageView(context: Context) : View(context) {
             if (rebuild) build()
             (fixed + moving).forEach { it.x += (Random.nextFloat() - .5f) * 160; it.y += 80 + Random.nextFloat() * 120 }
         }
-        if (paged) page(c, open - .9f, small) else ask(c, small)
+        if (paged) page(c, open - .9f, small) else ask(c)
         if (!done && open in 0f..1.8f) wipe(c, open)
         if (!done && state == UpdateView.State.INSTALLING) {
             paint.color = Color.BLACK; c.drawRect(0f, 0f, w, h, paint)
