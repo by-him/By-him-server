@@ -418,8 +418,6 @@ class IntroView(context: Context) : View(context) {
             if (cross < 1 && old != i) m.drawBitmap(backs[old], null, screen, image)
             image.alpha = ((if (old != i) cross else 1f) * 255).toInt()
             m.drawBitmap(backs[i], null, screen, image)
-            point.strokeWidth = 3f; point.color = alpha(Color.WHITE, .9f)
-            for (p in dots) m.drawPoint(p.x, p.y, point)
         }
         semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)

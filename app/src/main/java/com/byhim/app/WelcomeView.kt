@@ -18,7 +18,7 @@ class WelcomeView(
 
     companion object {
         private const val START = 2f
-        private const val LONG = 3.6f
+        private const val LONG = 2.8f
 
         fun showIfUpdated(activity: Activity, onClose: () -> Unit): WelcomeView? {
             val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
@@ -52,13 +52,10 @@ class WelcomeView(
 
     private fun scene(c: Canvas) {
         val p = (time - START) / LONG
-        if (p < 1f) {
-            page(c, from, "نسختك الحالية", "لحظة واحدة…", time / 1.4f, button.top - 32)
-            pill(c, button, "بنجهّز الجديد", time / START, ease(time / .8f), false)
-        }
+        if (p < 1f) page(c, from, "نسختك الحالية", "لحظة واحدة…", button.top - 36)
         wave(c, p.coerceIn(0f, 1f)) { next ->
-            page(next, to, "نسختك الجديدة", items.joinToString("\n") { "• $it" }, (p - .45f) / .75f, button.top - 32)
-            pill(next, button, "بندخل التطبيق…", time - START - LONG, ease((p - .75f) / .35f), down)
+            page(next, to, "نسختك الجديدة", items.joinToString("\n") { "• $it" }, button.top - 36)
+            pill(next, button, "بندخل التطبيق…", time - START - LONG)
         }
     }
 
@@ -67,10 +64,10 @@ class WelcomeView(
         if (!hasWindowFocus() && time == 0f) { c.drawColor(Color.BLACK); return }
         tick()
         val base = h - bottomInset - 28
-        button.set(24f, base - 52, w - 24, base)
+        button.set(24f, base - 56, w - 24, base)
         c.save(); c.scale(d, d)
         scene(c)
-        chip(c, skip, "تخطي") { scene(it) }
+        chip(c, skip, "تخطي", ((time - START) / LONG).coerceIn(0f, 1f))
         c.restore()
         val out = (time - START - LONG - 1f) / .45f
         if (out > 0f) alpha = (1f - out).coerceAtLeast(0f)

@@ -177,7 +177,7 @@ class UpdateManager(private val activity: Activity) {
         }
         view = screen
         activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        main.postDelayed({ if (view === screen) onVisibility(true) }, 1600)
+        main.postDelayed({ if (view === screen) onVisibility(true) }, 700)
     }
 
     /** "Later": hide for now; the screen comes back on the next launch. */
