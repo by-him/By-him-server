@@ -1,11 +1,13 @@
 package com.byhim.app
 
 import android.app.Activity
+import android.app.Application
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -31,6 +33,7 @@ class UpdateManager(private val activity: Activity) {
         )
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
+        private const val CHECK_EVERY_MS = 60_000L
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -53,6 +56,45 @@ class UpdateManager(private val activity: Activity) {
         val apkUrl: String,
         val sha256: String
     )
+
+    /** Version the student postponed with "Later"; not shown again until the next launch. */
+    private var skippedVersion = 0
+
+    private var resumedBefore = false
+
+    private val watcher = object : Runnable {
+        override fun run() {
+            checkForUpdate()
+            main.postDelayed(this, CHECK_EVERY_MS)
+        }
+    }
+
+    init {
+        activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) {
+                if (a !== activity) return
+                main.removeCallbacks(watcher)
+                // The first launch already checks after the intro.
+                if (resumedBefore) main.post(watcher) else main.postDelayed(watcher, CHECK_EVERY_MS)
+                resumedBefore = true
+            }
+
+            override fun onActivityPaused(a: Activity) {
+                if (a === activity) main.removeCallbacks(watcher)
+            }
+
+            override fun onActivityDestroyed(a: Activity) {
+                if (a !== activity) return
+                main.removeCallbacks(watcher)
+                activity.application.unregisterActivityLifecycleCallbacks(this)
+            }
+
+            override fun onActivityCreated(a: Activity, state: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
+        })
+    }
 
     fun checkForUpdate() {
         executor.execute {
@@ -102,7 +144,7 @@ class UpdateManager(private val activity: Activity) {
     } catch (_: Exception) { 0 }
 
     private fun show(found: ReleaseInfo, ready: Boolean) {
-        if (activity.isFinishing || activity.isDestroyed || view != null) return
+        if (activity.isFinishing || activity.isDestroyed || view != null || found.versionCode == skippedVersion) return
         release = found
         val screen = UpdateView(activity).apply {
             fromVersion = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -125,6 +167,7 @@ class UpdateManager(private val activity: Activity) {
 
     /** "Later": hide for now; the screen comes back on the next launch. */
     private fun dismiss() {
+        skippedVersion = release?.versionCode ?: 0
         view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
         onVisibility(false)
