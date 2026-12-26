@@ -1,4 +1,3 @@
-
 package com.byhim.app
 
 import android.content.Context
@@ -16,540 +15,343 @@ private class Page(val a: String, val b: String, val desc: String, val color: In
 private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 
 private val pages = listOf(
-    Page("كل مذاكرتك", "في إيدك", "محاضرات وامتحانات ومتابعة في تطبيق واحد، من غير لف على الجروبات.",
+    Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
         0xFF1A73FF.toInt(), 0xFFBCD4FF.toInt(), hex("e4ecff 3f86ff 2457e6 5b93ff 2b63dc 10266b")),
-    Page("اغلط هنا", "مش في الامتحان", "امتحن نفسك، واعرف غلطك وصلّحه قبل يوم الامتحان.",
+    Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك على طول، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
         0xFFFF4A2E.toInt(), 0xFFFFE0A8.toInt(), hex("ffc86e ffa22e ff3b28 ffa53a ff5a2a 8a1f17")),
-    Page("وقفت في حاجة؟", "JIN معاك", "اسأله في أي وقت، ويشرحلك خطوة بخطوة لحد ما تفهم.",
+    Page("واقف في حتة؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
         0xFF8B4DFF.toInt(), 0xFFE2C6FF.toInt(), hex("f0d9ff b366ff 7c2ff0 b075ff 7c3aed 2e1270")),
-    Page("شوف نفسك", "وإنت بتعلى", "كل مادة بنسبة تقدمها، فتعرف وصلت فين وتكمّل منين.",
+    Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
         0xFF10A878.toInt(), 0xFFB6FFE0.toInt(), hex("d2fff0 34e0a1 0c9a70 3fe0aa 10a878 064d45")))
 
-private class Dot {
-    var x = Random.nextFloat() * 400
-    var y = Random.nextFloat() * 500
-    var vx = 0f
-    var vy = 0f
-    val r = Random.nextFloat() * 1.1f + .6f
-    val f = Random.nextFloat() * 6.3f
+private class Dot(val color: Int, val size: Int, val phase: Float) {
+    var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
 }
 
+/** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
-    private var done = false
-    private var burst = false
-    private var ripX = 0f
-    private var ripY = 0f
-    private var ripAt = 0L
-    private var grow = 1f
     private val d = resources.displayMetrics.density
     private val face = resources.getFont(R.font.readex)
+    private fun textPaint(weight: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = face; fontVariationSettings = "'wght' $weight"
+    }
+    private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
-    private val dots = List(2000) { Dot() }
-    private var targets = emptyList<PointF>()
-    private var w = 0f
-    private var h = 0f
-    private var i = 0
-    private var old = 0
-    private val born = SystemClock.uptimeMillis()
-    private var changed = born
-    private var last = born
+    private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val point = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+
+    private val dots = List(1800) { Dot(if (it % 3 == 0) 1 else 0, it % 4, Random.nextFloat() * 6.3f) }
+    // مجموعات ثابتة (لون × حجم × لمعة) علشان النقط تترسم بنداءات قليلة
+    private val groups = dots.indices.groupBy { dots[it].color * 100 + dots[it].size * 10 + it % 5 }.values.map { it.toIntArray() }
+    private val buffer = FloatArray(dots.size * 2)
+    private var shapes = emptyList<List<PointF>>()
+    private var backs = emptyList<Bitmap>()
+    private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
+    private var w = 0f; private var h = 0f; private var bottom = 0f
+    private val screen = RectF()
+
+    private var i = 0; private var old = 0; private var done = false
+    private var born = 0L; private var changed = 0L; private var last = 0L
     private var progress = 0f
-    private var downX = 0f
-    private var downY = 0f
-    private var downAt = 0L
+    private val open = FloatArray(4).also { it[0] = 1f }
+    private var downX = 0f; private var downY = 0f; private var downAt = 0L
     private var held = false
     private var finger: PointF? = null
+    private var ripX = 0f; private var ripY = 0f; private var ripAt = 0L
 
-    private fun ease(t: Float) = 1 - (1 - t.coerceIn(0f, 1f)).pow(3)
+    private fun ease(t: Float) = 1 - (1 - t.coerceIn(0f, 1f)).pow(4)
+    private fun smooth(t: Float) = t.coerceIn(0f, 1f).let { it * it * it * (it * (it * 6 - 15) + 10) }
     private fun alpha(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
     private fun mix(c: Int, a: Float) = Color.rgb(
-        (Color.red(c) * a + 255 * (1 - a)).toInt(),
-        (Color.green(c) * a + 255 * (1 - a)).toInt(),
-        (Color.blue(c) * a + 255 * (1 - a)).toInt()
-    )
-
-    private fun font(p: Paint, size: Float, weight: Int) {
-        p.textSize = size
-        p.fontVariationSettings = "'wght' $weight"
-    }
+        (Color.red(c) * a + 255 * (1 - a)).toInt(), (Color.green(c) * a + 255 * (1 - a)).toInt(),
+        (Color.blue(c) * a + 255 * (1 - a)).toInt())
+    private val now get() = SystemClock.uptimeMillis()
+    private val current get() = if (done) 4 else i
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
-        w = nw / d
-        h = nh / d
-        form()
-    }
-
-    private fun go(n: Int) {
-        val next = n.coerceIn(0, pages.size - 1)
-        if (next == i) return
-        old = i
-        i = next
-        progress = 0f
-        grow = 0f
-        changed = SystemClock.uptimeMillis()
-        form()
-        dots.forEach {
-            it.vx += (Random.nextFloat() - .5f) * 14
-            it.vy += (Random.nextFloat() - .5f) * 14
+        w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
+        shapes = (0..4).map { shape(it) }
+        backs = pages.map { back(it) }
+        layouts = (0..4).map { n ->
+            val color = pages[min(n, 3)].color
+            val body = if (n == 4) "بنجهّزلك الباقي، استنّانا قريب." else pages[n].desc
+            val tp = textPaint(400).apply {
+                textSize = 13.5f
+                shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
+            }
+            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt())
+                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
         }
     }
 
-    private fun form() {
-        val bw = w.toInt()
-        val bh = (h * .6f).toInt()
-        if (bw <= 0 || bh <= 0) return
+    private fun shape(n: Int): List<PointF> {
+        val bw = w.toInt(); val bh = (h * .6f).toInt()
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val k = min(bw * .68f, bh * .55f) / 100
-        c.translate(bw / 2f, bh * .5f)
-        c.scale(k, k)
+        val k = min(bw * .74f, bh * .62f) / 100
+        c.translate(bw / 2f, bh * .5f); c.scale(k, k)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val line = Paint(fill).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
+        val line = Paint(fill).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         val clear = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        fun path(vararg p: Float) = Path().apply {
-            moveTo(p[0], p[1])
-            for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1])
-        }
-        fun stroke(width: Float, vararg p: Float) {
-            line.strokeWidth = width
-            c.drawPath(path(*p), line)
-        }
+        fun path(vararg p: Float) = Path().apply { moveTo(p[0], p[1]); for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1]) }
+        fun stroke(width: Float, vararg p: Float) { line.strokeWidth = width; c.drawPath(path(*p), line) }
         fun poly(vararg p: Float) = c.drawPath(path(*p).apply { close() }, fill)
-        fun cut(on: Boolean) {
-            fill.xfermode = if (on) clear else null
-            line.xfermode = fill.xfermode
-        }
+        fun cut(on: Boolean) { fill.xfermode = if (on) clear else null; line.xfermode = fill.xfermode }
         fun spark(x: Float, y: Float, r: Float) = c.drawPath(Path().apply {
-            moveTo(x, y - r)
-            quadTo(x, y, x + r, y)
-            quadTo(x, y, x, y + r)
-            quadTo(x, y, x - r, y)
-            quadTo(x, y, x, y - r)
+            moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
+            quadTo(x, y, x - r, y); quadTo(x, y, x, y - r)
         }, fill)
-
-        val t = Paint(fill).apply {
-            typeface = face
-            textAlign = Paint.Align.CENTER
-        }
-        when (if (done) 4 else i) {
-            0 -> {
-                c.drawPath(Path().apply {
-                    moveTo(-30f, 0f)
-                    lineTo(0f, 13f)
-                    lineTo(30f, 0f)
-                    lineTo(30f, 24f)
-                    quadTo(0f, 46f, -30f, 24f)
-                    close()
-                }, fill)
-                cut(true)
-                stroke(7f, -52f, -12f, 0f, 11f, 52f, -12f)
-                cut(false)
+        when (n) {
+            0 -> { // كاب التخرج
+                c.drawPath(Path().apply { moveTo(-30f, 0f); lineTo(0f, 13f); lineTo(30f, 0f); lineTo(30f, 24f); quadTo(0f, 46f, -30f, 24f); close() }, fill)
+                cut(true); stroke(7f, -52f, -12f, 0f, 11f, 52f, -12f); cut(false)
                 poly(0f, -36f, 52f, -13f, 0f, 10f, -52f, -13f)
-                stroke(4.5f, 43f, -13f, 43f, 20f)
-                poly(39f, 18f, 47f, 18f, 50f, 36f, 36f, 36f)
+                stroke(4.5f, 43f, -13f, 43f, 20f); poly(39f, 18f, 47f, 18f, 50f, 36f, 36f, 36f)
             }
-            1 -> {
-                line.strokeWidth = 9f
-                c.drawCircle(-4f, 4f, 41f, line)
-                c.drawCircle(-4f, 4f, 23f, line)
+            1 -> { // هدف وسهم
+                line.strokeWidth = 9f; c.drawCircle(-4f, 4f, 41f, line); c.drawCircle(-4f, 4f, 23f, line)
                 c.drawCircle(-4f, 4f, 8f, fill)
-                cut(true)
-                stroke(18f, -4f, 4f, 46f, -46f)
-                cut(false)
-                stroke(6f, -4f, 4f, 42f, -42f)
-                poly(-6f, 6f, 0f, -12f, 12f, 0f)
-                stroke(5f, 35f, -49f, 34f, -34f, 49f, -35f)
-                stroke(5f, 43f, -55f, 42f, -42f, 55f, -43f)
+                cut(true); stroke(18f, -4f, 4f, 46f, -46f); cut(false)
+                stroke(6f, -4f, 4f, 42f, -42f); poly(-6f, 6f, 0f, -12f, 12f, 0f)
+                stroke(5f, 35f, -49f, 34f, -34f, 49f, -35f); stroke(5f, 43f, -55f, 42f, -42f, 55f, -43f)
             }
-            2 -> {
-                font(t, 54f, 700)
-                c.drawText("JIN", 0f, 21f, t)
-                spark(36f, -38f, 17f)
-                spark(19f, -49f, 7f)
-                spark(-37f, 38f, 11f)
+            2 -> { // JIN ولمعات
+                val t = Paint(fill).apply { typeface = face; textAlign = Paint.Align.CENTER }
+                t.textSize = 54f; t.fontVariationSettings = "'wght' 700"; c.drawText("JIN", 0f, 21f, t)
+                spark(36f, -38f, 17f); spark(19f, -49f, 7f); spark(-37f, 38f, 11f)
             }
-            4 -> {
-                line.strokeWidth = 15f
-                c.drawCircle(0f, 0f, 24f, line)
+            4 -> { // ترس: تحت البناء
+                line.strokeWidth = 15f; c.drawCircle(0f, 0f, 24f, line)
                 for (j in 0 until 8) {
                     val a = j * PI.toFloat() / 4
                     stroke(13f, cos(a) * 31, sin(a) * 31, cos(a) * 42, sin(a) * 42)
                 }
             }
-            else -> {
-                c.drawPath(Path().apply {
-                    moveTo(-27f, -42f)
-                    lineTo(27f, -42f)
-                    lineTo(25f, -20f)
-                    quadTo(21f, 8f, 0f, 12f)
-                    quadTo(-21f, 8f, -25f, -20f)
-                    close()
-                }, fill)
+            else -> { // كاس ونجمة
+                c.drawPath(Path().apply { moveTo(-27f, -42f); lineTo(27f, -42f); lineTo(25f, -20f); quadTo(21f, 8f, 0f, 12f); quadTo(-21f, 8f, -25f, -20f); close() }, fill)
                 line.strokeWidth = 6.5f
-                for (q in listOf(1f, -1f)) {
-                    c.drawPath(Path().apply {
-                        moveTo(q * 26, -35f)
-                        cubicTo(q * 52, -38f, q * 46, -4f, q * 19, 0f)
-                    }, line)
-                }
-                c.drawRect(-6f, 9f, 6f, 29f, fill)
-                poly(-17f, 28f, 17f, 28f, 23f, 44f, -23f, 44f)
+                for (q in listOf(1f, -1f)) c.drawPath(Path().apply { moveTo(q * 26, -35f); cubicTo(q * 52, -38f, q * 46, -4f, q * 19, 0f) }, line)
+                c.drawRect(-6f, 9f, 6f, 29f, fill); poly(-17f, 28f, 17f, 28f, 23f, 44f, -23f, 44f)
                 cut(true)
                 c.drawPath(Path().apply {
                     for (j in 0 until 10) {
-                        val a = j * PI.toFloat() / 5 - PI.toFloat() / 2
-                        val r = if (j % 2 == 1) 6f else 14f
-                        if (j == 0) moveTo(cos(a) * r, -20 + sin(a) * r)
-                        else lineTo(cos(a) * r, -20 + sin(a) * r)
+                        val a = j * PI.toFloat() / 5 - PI.toFloat() / 2; val r = if (j % 2 == 1) 6f else 14f
+                        if (j == 0) moveTo(cos(a) * r, -20 + sin(a) * r) else lineTo(cos(a) * r, -20 + sin(a) * r)
                     }
                     close()
                 }, fill)
                 cut(false)
             }
         }
-
+        val px = IntArray(bw * bh)
+        bmp.getPixels(px, 0, bw, 0, 0, bw, bh); bmp.recycle()
         val pts = ArrayList<PointF>()
-        for (y in 0 until bh step 3) {
-            for (x in 0 until bw step 3) {
-                if (Color.alpha(bmp.getPixel(x, y)) > 128) {
-                    pts.add(PointF(x.toFloat(), y.toFloat() + h * .09f))
-                }
-            }
-        }
+        for (y in 0 until bh step 3) for (x in 0 until bw step 3)
+            if (px[y * bw + x] ushr 24 > 128) pts.add(PointF(x.toFloat(), y.toFloat()))
         pts.shuffle()
-        targets = pts
-        bmp.recycle()
+        return pts
     }
 
-    private fun oval(c: Canvas, x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float, a: Float) {
-        paint.shader = RadialGradient(
-            0f, 0f, 1f,
-            intArrayOf(alpha(color, a), alpha(color, a), alpha(color, 0f)),
-            floatArrayOf(0f, stop, 1f),
-            Shader.TileMode.CLAMP
-        ).apply {
-            setLocalMatrix(Matrix().apply {
-                setScale(w * rx, h * ry)
-                postTranslate(w * x, h * y)
-            })
-        }
-        c.drawRect(0f, 0f, w, h, paint)
+    private fun back(page: Page): Bitmap {
+        val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); val g = page.g
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+        fun fill(s: Shader) { p.shader = s; c.drawRect(0f, 0f, w, h, p) }
+        fun oval(x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float) =
+            fill(RadialGradient(0f, 0f, 1f, intArrayOf(color, color, alpha(color, 0f)), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
+                .apply { setLocalMatrix(Matrix().apply { setScale(w * rx, h * ry); postTranslate(w * x, h * y) }) })
+        fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(g[3], g[4], g[5], Color.BLACK), floatArrayOf(0f, .25f, .5f, .74f), Shader.TileMode.CLAMP))
+        oval(.5f, .26f, .9f, .27f, g[2], .3f)
+        oval(.05f, .03f, .75f, .30f, g[1], 0f)
+        oval(.95f, .10f, .70f, .28f, g[0], 0f)
+        fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
+        fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
+        return bmp
     }
 
-    private fun background(c: Canvas, g: List<Int>, a: Float) {
-        paint.alpha = (a * 255).toInt()
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(g[3], g[4], g[5], Color.BLACK),
-            floatArrayOf(0f, .25f, .5f, .74f),
-            Shader.TileMode.CLAMP
-        )
-        c.drawRect(0f, 0f, w, h, paint)
-        paint.alpha = 255
-        oval(c, .5f, .26f, .9f, .27f, g[2], .3f, a)
-        oval(c, .05f, .03f, .75f, .30f, g[1], 0f, a)
-        oval(c, .95f, .10f, .70f, .28f, g[0], 0f, a)
+    private fun scatter(force: Float) = dots.forEach {
+        it.vx += (Random.nextFloat() - .5f) * force; it.vy += (Random.nextFloat() - .5f) * force
+    }
+
+    private fun go(n: Int) {
+        val next = n.coerceIn(0, pages.size - 1)
+        if (next == i) return
+        old = i; i = next; progress = 0f; changed = now; scatter(12f)
+    }
+
+    private fun setDone(value: Boolean) { old = i; done = value; progress = 0f; changed = now; scatter(12f) }
+
+    /** زر الرجوع في الموبايل. */
+    fun back(): Boolean {
+        if (done) setDone(false) else if (i > 0) go(i - 1) else return false
+        return true
     }
 
     override fun onDraw(c: Canvas) {
-        val now = SystemClock.uptimeMillis()
-        val dt = (now - last).coerceAtMost(50)
-        last = now
-        val age = (now - born) / 1000f
-        val ready = age > 3.3f
+        val time = now
+        if (born == 0L) {
+            born = time; last = time
+            // النقط بتبدأ من حوالين نص الشكل وتتجمع
+            dots.forEach { it.x = w / 2 + (Random.nextFloat() - .5f) * w; it.y = h * .3f + (Random.nextFloat() - .5f) * h * .4f }
+        }
+        val step = (time - last).coerceIn(0, 40) / 16.67f
+        last = time
+        val age = (time - born) / 1000f
         val page = pages[i]
-        val bottom = (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d
+        bottom = (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d
         c.drawColor(Color.BLACK)
+        c.save(); c.scale(d, d)
+
+        val skipY = h - bottom - 34
+        val barY = skipY - 62
+        val descTop = barY - 100
+        val titleY = descTop - 16
+        val brandY = titleY - 42
+        val right = w - 42
+
+        // الخلفية: تنور بعد ما الاسم يقرب يوصل
+        val light = smooth((age - 1.25f) / 1.3f)
+        val cross = smooth((time - changed) / 600f)
+        if (cross < 1 && old != i) { image.alpha = (light * 255).toInt(); c.drawBitmap(backs[old], null, screen, image) }
+        image.alpha = (light * (if (old != i) cross else 1f) * 255).toInt()
+        c.drawBitmap(backs[i], null, screen, image)
+
+        drawDots(c, time, step, smooth((age - 1.35f) / .6f))
+
+        // BY HIM
+        semi.textSize = 40f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
+        val word = "BY HIM"
+        val gap = 40 * .24f
+        val widths = FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }
+        val total = widths.sum() - gap
+        val move = smooth((age - .85f) / .8f)
+        val small = .35f
+        val scale = 1 + (small - 1) * move
         c.save()
-        c.scale(d, d)
-
-        val light = ease((age - 3.3f) / 1.4f)
-        val cross = ((now - changed) / 500f).coerceIn(0f, 1f)
-        if (cross < 1) background(c, pages[old].g, light)
-        background(c, page.g, light * cross)
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h,
-            intArrayOf(0, 0x80000000.toInt(), Color.BLACK),
-            floatArrayOf(.45f, .62f, .8f),
-            Shader.TileMode.CLAMP
-        )
-        c.drawRect(0f, 0f, w, h, paint)
-        paint.shader = null
-
-        if (ready) {
-            val rad = min(w * .68f, h * .6f * .55f) * .8f
-            paint.shader = RadialGradient(w / 2, h * .39f, rad, 0x33000000, 0, Shader.TileMode.CLAMP)
-            c.drawRect(0f, 0f, w, h * .78f, paint)
-            paint.shader = null
-        }
-
-        if (ready && !burst) {
-            burst = true
-            dots.forEach {
-                it.x = w / 2 - 20 + Random.nextFloat() * 40
-                it.y = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 340
-                it.vx = (Random.nextFloat() - .5f) * 26
-                it.vy = (Random.nextFloat() - .7f) * 22
-            }
-        }
-
-        if (ready && targets.isNotEmpty()) {
-            for ((k, p) in dots.withIndex()) {
-                val q = targets[k % targets.size]
-                p.vx += (q.x + sin(now % 100000 / 700f + p.f) * 1.3f - p.x) * .014f
-                p.vy += (q.y + cos(now % 100000 / 800f + p.f) * 1.3f - p.y) * .014f
-                finger?.let {
-                    val dx = p.x - it.x
-                    val dy = p.y - it.y
-                    val s = dx * dx + dy * dy
-                    if (s < 4900) {
-                        val f = (4900 - s) / 4900 * 3 / max(sqrt(s), 1f)
-                        p.vx += dx * f
-                        p.vy += dy * f
-                    }
-                }
-                p.vx *= .85f
-                p.vy *= .85f
-                p.x += p.vx
-                p.y += p.vy
-                paint.color = alpha(
-                    if (k % 3 == 0) page.tint else Color.WHITE,
-                    .7f + .3f * sin(now % 100000 / 500f + p.f * 3)
-                )
-                c.drawCircle(p.x, p.y, p.r, paint)
-            }
-        }
-
-        val size = (w * .098f).coerceIn(32f, 40f)
-        val skipY = h - bottom - 40
-        val barY = skipY - 76
-        val descTop = barY - 108
-        val titleY = descTop - 24
-        val brandY = titleY - size - 20
-                
-        font(text, 42f, 600)
-        text.letterSpacing = .24f
-        text.textAlign = Paint.Align.LEFT
-        text.shader = null
-
-        val logo = "BY HIM"
-        var logoWidth = 0f
-        logo.forEach { ch ->
-            logoWidth += text.measureText(ch.toString())
-        }
-
-        val move = ((age - 2.1f) / 1.2f)
-            .coerceIn(0f, 1f)
-            .let { it * it * (3f - 2f * it) }
-
-        val scale = 1f - move * 2f / 3f
-        val startX = (w - logoWidth) / 2f
-        val metrics = text.fontMetrics
-        val centerY = h / 2f - (metrics.ascent + metrics.descent) / 2f
-
-        val x = startX +
-            ((w - logoWidth / 3f) / 2f - startX) * move
-
-        val y = centerY + (brandY - centerY) * move
-
-        var cursor = 0f
-
-        c.save()
-        c.translate(x, y)
+        c.translate(w / 2 - total * scale / 2, h / 2 + 14 + (brandY - h / 2 - 14) * move)
         c.scale(scale, scale)
-
-        logo.forEachIndexed { k, ch ->
-            val t = ease((age - .25f - k * .07f) / 1.2f)
-            text.color = alpha(Color.WHITE, t)
-            // soft while it shrinks, sharp when it lands
-            val blur = 14f * (1f - t) + 5f * sin(move * PI.toFloat()).coerceAtLeast(0f)
-            text.maskFilter = if (blur > .3f) BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL) else null
-
-            c.drawText(ch.toString(), cursor, (1f - t) * 26f, text)
-            cursor += text.measureText(ch.toString())
+        var cursor = 0f
+        for (k in word.indices) {
+            val t = ease((age - .05f - k * .05f) / .6f)
+            semi.color = alpha(Color.WHITE, t)
+            c.drawText(word, k, k + 1, cursor, (1 - t) * 18, semi)
+            cursor += widths[k]
         }
+        c.restore()
 
-        text.maskFilter = null
-
-        val sweep = (age - .7f) / 1.7f
-
-        if (sweep > 0f && sweep < 1f) {
-            val grown = ease(sweep / .45f)
-            val a = if (sweep < .45f)
-                .8f * grown
-            else
-                .8f * (1f - (sweep - .45f) / .55f)
-
-            val half = (logoWidth - 10f) / 2f * grown
-
-            paint.shader = LinearGradient(
-                logoWidth / 2f - half - 1f,
-                0f,
-                logoWidth / 2f + half + 1f,
-                0f,
-                intArrayOf(0, alpha(Color.WHITE, a), 0),
-                null,
-                Shader.TileMode.CLAMP
-            )
-
-            c.drawRect(
-                logoWidth / 2f - half,
-                18f,
-                logoWidth / 2f + half,
-                19f,
-                paint
-            )
-
+        // الخط الجانبي
+        val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
+        fun bar(top: Float, end: Float, a: Float) {
+            if (end - top < 1f || a <= 0f) return
+            paint.shader = null; paint.color = alpha(page.color, a * .25f)
+            c.drawRoundRect(w - 29.5f, top, w - 21.5f, end, 4f, 4f, paint)
+            paint.color = Color.BLACK
+            paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(page.color, a * .4f), alpha(Color.WHITE, a), alpha(page.color, a * .4f)), null, Shader.TileMode.CLAMP)
+            c.drawRoundRect(w - 27, top, w - 24, end, 1.5f, 1.5f, paint)
             paint.shader = null
         }
+        val line = ease(since / .6f)
+        bar(titleY - 26, titleY - 26 + (barY - titleY - 6) * line, line)
 
+        // العنوان والوصف
+        fun part(k: Int) = ease((since - .08f - k * .09f) / .6f)
+        val size = (w * .074f).coerceIn(22f, 28f)
+        val soft = mix(page.color, .18f)
+        val title = if (done) "لسه التطبيق" else page.a
+        val hero = if (done) "في البناء" else page.b
+        var t = part(0)
+        regular.textSize = size; regular.textAlign = Paint.Align.RIGHT
+        val wa = regular.measureText(title)
+        regular.shader = LinearGradient(right, 0f, right - wa, 0f, Color.WHITE, soft, Shader.TileMode.CLAMP)
+        regular.alpha = (t * 255).toInt()
+        c.drawText(title, right, titleY + (1 - t) * 14, regular)
+        t = part(1)
+        bold.textSize = size; bold.textAlign = Paint.Align.RIGHT
+        val x = right - wa - 8
+        bold.shader = LinearGradient(x, 0f, x - bold.measureText(hero), 0f, soft, mix(page.color, .75f), Shader.TileMode.CLAMP)
+        bold.alpha = (t * 255).toInt()
+        c.drawText(hero, x, titleY + (1 - t) * 14, bold)
+        t = part(2)
+        val (tp, layout) = layouts[current]
+        tp.alpha = (t * 225).toInt()
+        c.save(); c.translate(24f, descTop + (1 - t) * 14); layout.draw(c); c.restore()
+
+        if (!done) controls(c, time, age, step, barY, skipY)
         c.restore()
-        text.letterSpacing = 0f
-
-        if (ready) {
-            val first = now - born < 6000 && old == i
-            val since = if (first) age - 3.4f else (now - changed) / 1000f
-            val lineT = ease(since / if (first) .6f else .35f)
-            fun part(k: Int) = ease(
-                (since - if (first) .2f + k * .17f else k * .07f) /
-                    if (first) .65f else .4f
-            )
-
-            val soft = mix(page.color, .18f)
-            val title = if (done) "لسه التطبيق" else page.a
-            val hero = if (done) "في البناء" else page.b
-            val body = if (done) "بنجهّزلك الشيت الباقي، استنّانا قريب." else page.desc
-
-            // title on one line, shrunk until it fits
-            var fit = size
-            var wa = 0f
-            var wb = 0f
-            while (true) {
-                font(text, fit, 400)
-                wa = text.measureText(title)
-                font(text, fit, 700)
-                wb = text.measureText(hero)
-                if (wa + wb + 8 <= w - 40 || fit <= 18f) break
-                fit -= 1f
-            }
-            val edgeR = (w + wa + wb + 8) / 2
-
-            text.textAlign = Paint.Align.RIGHT
-            var t = part(0)
-            font(text, fit, 400)
-            text.shader = null
-            text.color = alpha(Color.WHITE, t)
-            c.drawText(title, edgeR, titleY + (1 - t) * 18, text)
-
-            t = part(1)
-            font(text, fit, 700)
-            val heroRight = edgeR - wa - 8
-            text.shader = LinearGradient(heroRight, 0f, heroRight - wb, 0f, soft, mix(page.color, .75f), Shader.TileMode.CLAMP)
-            text.alpha = (t * 255).toInt()
-            c.drawText(hero, heroRight, titleY + (1 - t) * 18, text)
-            text.shader = null
-
-            t = part(2)
-            font(text, 15f, 400)
-            text.textAlign = Paint.Align.LEFT
-            text.color = alpha(Color.WHITE, .7f * t)
-            val layout = StaticLayout.Builder.obtain(body, 0, body.length, text, (w - 64).toInt().coerceAtLeast(1))
-                .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
-                .setTextDirection(TextDirectionHeuristics.RTL)
-                .setLineSpacing(0f, 1.35f)
-                .build()
-            c.save()
-            c.translate(32f, descTop + (1 - t) * 12)
-            layout.draw(c)
-            c.restore()
-
-            if (!done) {
-                val enter = ease((age - 4.0f) / .7f)
-                grow += (1 - grow) * min(1f, dt / 90f)
-                c.save()
-                c.translate(0f, (1 - enter) * 22)
-                c.saveLayerAlpha(0f, barY - 40, w, barY + 40, (enter * 255).toInt())
-                if (held && downY > h - bottom - 150) c.scale(.97f, .97f, w / 2, barY)
-                val others = (pages.size - 1) * 17f
-                val pill = w - 48 - others
-                var edge = w - 24
-
-                for (k in pages.indices) {
-                    val on = k == i
-                    val pw = if (on) 7 + (pill - 7) * grow else 7f
-                    val ph = if (on) 7 + 49 * grow else 7f
-                    val r = RectF(edge - pw, barY - ph / 2, edge, barY + ph / 2)
-                    paint.color = if (k < i) alpha(Color.WHITE, .22f)
-                    else alpha(Color.WHITE, if (on) .08f else .25f)
-                    c.drawRoundRect(r, ph / 2, ph / 2, paint)
-
-                    if (on) {
-                        c.save()
-                        c.clipRect(r.right - pw * progress, r.top, r.right, r.bottom)
-                        paint.color = alpha(page.color, .85f)
-                        c.drawRoundRect(r, ph / 2, ph / 2, paint)
-                        c.restore()
-
-                        font(text, 17f, 600)
-                        text.color = Color.WHITE
-                        text.textAlign = Paint.Align.CENTER
-                        c.drawText(
-                            if (i == pages.size - 1) "يلا بينا" else "التالي  ←",
-                            r.centerX(),
-                            barY + 6,
-                            text
-                        )
-                        ripple(c, r, now)
-                    }
-                    edge -= pw + 10
-                }
-
-                c.restore()
-                c.restore()
-
-                val late = ease((age - 4.2f) / .7f)
-                font(text, 19f, 600)
-                text.color = alpha(Color.WHITE, .55f * late)
-                val ty = skipY + 6 + (1 - late) * 22
-                text.textAlign = Paint.Align.LEFT
-                if (i < pages.size - 1) c.drawText("تخطي", 30f, ty, text)
-                text.textAlign = Paint.Align.RIGHT
-                if (i > 0) c.drawText("رجوع", w - 30, ty, text)
-
-                if (downY > skipY - 22) {
-                    ripple(
-                        c,
-                        RectF(
-                            if (downX < w / 2) 24f else w - 80,
-                            skipY - 22,
-                            if (downX < w / 2) 80f else w - 24,
-                            skipY + 22
-                        ),
-                        now
-                    )
-                }
-            }
-
-            if (!done && !held && age > 4.2f) {
-                progress = min(1f, progress + dt / 6000f)
-                if (progress >= 1 && i < pages.size - 1) go(i + 1)
-            }
+        if (!done && !held && age > 2.4f) {
+            progress = min(1f, progress + step / 360f)
+            if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
-
-        c.restore()
         postInvalidateOnAnimation()
+    }
+
+    private fun drawDots(c: Canvas, time: Long, step: Float, shown: Float) {
+        val targets = shapes[current]
+        if (shown <= 0f || targets.isEmpty()) return
+        val clock = time % 1_000_000
+        val damp = .85f.pow(step)
+        dots.forEachIndexed { k, p ->
+            val q = targets[k % targets.size]
+            p.vx += (q.x + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
+            p.vy += (q.y + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
+            finger?.let {
+                val dx = p.x - it.x; val dy = p.y - it.y; val s = dx * dx + dy * dy
+                if (s < 4900) { val f = (4900 - s) / 4900 * 3 * step / max(sqrt(s), 1f); p.vx += dx * f; p.vy += dy * f }
+            }
+            p.vx *= damp; p.vy *= damp; p.x += p.vx * step; p.y += p.vy * step
+        }
+        for (group in groups) {
+            var n = 0
+            for (k in group) { buffer[n++] = dots[k].x; buffer[n++] = dots[k].y }
+            val first = dots[group[0]]
+            point.strokeWidth = 1.4f + first.size * .65f
+            point.color = alpha(if (first.color == 1) pages[i].tint else Color.WHITE,
+                shown * (.72f + .28f * sin(clock / 500f + (group[0] % 5) * 1.25f)))
+            c.drawPoints(buffer, 0, n, point)
+        }
+    }
+
+    private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float, skipY: Float) {
+        val enter = ease((age - 1.9f) / .7f)
+        val color = pages[i].color
+        val blend = 1 - .8f.pow(step)
+        for (k in open.indices) open[k] += ((if (k == i) 1f else 0f) - open[k]) * blend
+        val pill = w - 48 - 3 * 17f
+        val y = barY + (1 - enter) * 24
+        val press = if (held && downY > barY - 36 && downY < barY + 36) .975f else 1f
+        c.save(); c.scale(press, press, w / 2, y)
+        var edge = w - 24
+        for (k in pages.indices) {
+            val o = open[k].coerceIn(0f, 1f)
+            val pw = 7 + (pill - 7) * o; val ph = 7 + 45 * o
+            val r = RectF(edge - pw, y - ph / 2, edge, y + ph / 2)
+            paint.shader = null
+            paint.color = alpha(Color.WHITE, enter * (if (k == i) .08f else .25f))
+            c.drawRoundRect(r, ph / 2, ph / 2, paint)
+            if (k == i) {
+                c.save(); c.clipRect(r.right - r.width() * progress, r.top, r.right, r.bottom)
+                paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
+                semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
+                semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
+                c.drawText(if (i == pages.size - 1) "يلا نبدأ" else "التالي  ←", r.centerX(), y + 5, semi)
+                ripple(c, r, time)
+            }
+            edge -= pw + 10
+        }
+        c.restore()
+        val late = ease((age - 2.05f) / .7f)
+        semi.textSize = 15f; semi.shader = null; semi.color = alpha(Color.WHITE, .55f * late)
+        val ty = skipY + 6 + (1 - late) * 24
+        semi.textAlign = Paint.Align.LEFT
+        if (i < pages.size - 1) c.drawText("تخطي", 30f, ty, semi)
+        semi.textAlign = Paint.Align.RIGHT
+        if (i > 0) c.drawText("رجوع", w - 30, ty, semi)
     }
 
     private fun ripple(c: Canvas, r: RectF, now: Long) {
         val t = (now - ripAt) / 600f
         if (t >= 1f) return
-        c.save()
-        c.clipRect(r)
+        c.save(); c.clipRect(r)
         paint.color = alpha(Color.WHITE, .44f * (1 - t))
         c.drawCircle(ripX, ripY, 10 + 170 * ease(t), paint)
         c.restore()
@@ -557,84 +359,28 @@ class IntroView(context: Context) : View(context) {
 
     private fun buzz() {
         val v = context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
-        v.vibrate(
-            android.os.VibrationEffect.createOneShot(
-                12,
-                android.os.VibrationEffect.DEFAULT_AMPLITUDE
-            )
-        )
-    }
-
-    private fun setDone(value: Boolean) {
-        done = value
-        old = i
-        progress = 0f
-        changed = SystemClock.uptimeMillis()
-        form()
-        dots.forEach {
-            it.vx += (Random.nextFloat() - .5f) * 14
-            it.vy += (Random.nextFloat() - .5f) * 14
-        }
-    }
-
-    fun back(): Boolean {
-        if (done) setDone(false)
-        else if (i > 0) go(i - 1)
-        else return false
-        return true
+        v.vibrate(android.os.VibrationEffect.createOneShot(12, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (SystemClock.uptimeMillis() - born < 4000) return true
-        val x = e.x / d
-        val y = e.y / d
-        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 150
-
+        if (born == 0L || now - born < 1700) return true
+        val x = e.x / d; val y = e.y / d
+        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 134
         when (e.action) {
-            MotionEvent.ACTION_DOWN -> {
-                ripX = x
-                ripY = y
-                if (y > controls) ripAt = SystemClock.uptimeMillis()
-                downX = x
-                downY = y
-                downAt = e.eventTime
-                held = true
-                if (y < h * .72f) finger = PointF(x, y)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (finger != null) finger = PointF(x, y)
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                held = false
-                finger = null
-            }
+            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < h * .6f) finger = PointF(x, y) }
+            MotionEvent.ACTION_MOVE -> if (finger != null) finger = PointF(x, y)
+            MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
             MotionEvent.ACTION_UP -> {
-                held = false
-                finger = null
-                val dx = x - downX
-                val dy = y - downY
+                held = false; finger = null
+                val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
-
                 if (done) return true
-
-                if (abs(dx) > 40 && abs(dx) > abs(dy)) {
-                    go(i + if (dx > 0) 1 else -1)
-                } else if (tap && downY > controls) {
+                if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
+                else if (tap && downY > controls) {
                     buzz()
-                    if (y > controls + 82) {
-                        if (x < w / 2) {
-                            if (i < pages.size - 1) setDone(true)
-                        } else {
-                            go(i - 1)
-                        }
-                    } else if (i == pages.size - 1) {
-                        setDone(true)
-                    } else {
-                        go(i + 1)
-                    }
-                } else if (tap && e.eventTime - downAt < 300) {
-                    go(i + if (x < w / 2) 1 else -1)
-                }
+                    if (y > controls + 66) { if (x < w / 2) { if (i < pages.size - 1) setDone(true) } else go(i - 1) }
+                    else if (i == pages.size - 1) setDone(true) else go(i + 1)
+                } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }
         return true
