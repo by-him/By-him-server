@@ -16,13 +16,13 @@ private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
-        0xFF1A73FF.toInt(), 0xFFBCD4FF.toInt(), hex("e4ecff 3f86ff 2457e6 5b93ff 2b63dc 10266b")),
+        0xFF00B4CC.toInt(), 0xFFC2F6FF.toInt(), hex("d8fbff 22d3ee 0e7490 38bdd0 0e7c96 083344")),
     Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك على طول، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
-        0xFFFF4A2E.toInt(), 0xFFFFE0A8.toInt(), hex("ffc86e ffa22e ff3b28 ffa53a ff5a2a 8a1f17")),
+        0xFFFF3D7F.toInt(), 0xFFFFD0E0.toInt(), hex("ffd1e3 ff8a5c c81e63 ff5c93 c2255c 5b0a2e")),
     Page("واقف في حتة؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
-        0xFF8B4DFF.toInt(), 0xFFE2C6FF.toInt(), hex("f0d9ff b366ff 7c2ff0 b075ff 7c3aed 2e1270")),
+        0xFFE8920C.toInt(), 0xFFFFF0C2.toInt(), hex("fff3c4 ffc93c d9870a f0a821 b86e08 4a2a04")),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFF10A878.toInt(), 0xFFB6FFE0.toInt(), hex("d2fff0 34e0a1 0c9a70 3fe0aa 10a878 064d45")))
+        0xFF6C63FF.toInt(), 0xFFD6D3FF.toInt(), hex("f5d0ff 8b83ff 4338ca 7c74ff 4f46e5 1e1b4b")))
 
 private class Dot(val color: Int, val size: Int, val phase: Float) {
     var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
@@ -74,7 +74,7 @@ class IntroView(context: Context) : View(context) {
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
         shapes = (0..4).map { shape(it) }
-        backs = pages.map { back(it) }
+        backs = pages.mapIndexed { n, page -> back(page, n) }
         layouts = (0..4).map { n ->
             val color = pages[min(n, 3)].color
             val body = if (n == 4) "بنجهّزلك الباقي، استنّانا قريب." else pages[n].desc
@@ -155,9 +155,10 @@ class IntroView(context: Context) : View(context) {
         return pts
     }
 
-    private fun back(page: Page): Bitmap {
-        val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
+    private fun back(page: Page, n: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w.toInt() * 2, h.toInt() * 2, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); val g = page.g
+        c.scale(2f, 2f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         fun fill(s: Shader) { p.shader = s; c.drawRect(0f, 0f, w, h, p) }
         fun oval(x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float) =
@@ -167,9 +168,65 @@ class IntroView(context: Context) : View(context) {
         oval(.5f, .26f, .9f, .27f, g[2], .3f)
         oval(.05f, .03f, .75f, .30f, g[1], 0f)
         oval(.95f, .10f, .70f, .28f, g[0], 0f)
+        decorate(c, n)
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
         fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
         return bmp
+    }
+
+    /** زينة كل صفحة، بتترسم مرة واحدة جوه الخلفية. */
+    private fun decorate(c: Canvas, n: Int) {
+        val random = Random(n + 7)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        fun spark(x: Float, y: Float, r: Float) = c.drawPath(Path().apply {
+            moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
+            quadTo(x, y, x - r, y); quadTo(x, y, x, y - r)
+        }, fill)
+        when (n) {
+            0 -> for (k in 0 until 9) { // موج
+                line.alpha = 70 - k * 6
+                val y = h * (.36f + k * .028f)
+                c.drawPath(Path().apply {
+                    moveTo(-20f, y)
+                    cubicTo(w * .25f, y - 60 + k * 5, w * .65f, y + 70 - k * 6, w + 20, y - 25)
+                }, line)
+            }
+            1 -> for (k in 1..6) { // حلقات حوالين الهدف
+                line.alpha = 80 - k * 11
+                c.drawCircle(w / 2, h * .3f, w * (.2f + k * .13f), line)
+                val a = k * 1.9f
+                fill.alpha = 170
+                c.drawCircle(w / 2 + cos(a) * w * (.2f + k * .13f), h * .3f + sin(a) * w * (.2f + k * .13f), 3f, fill)
+            }
+            2 -> { // نجوم متوصلة
+                val nodes = List(18) { PointF(random.nextFloat() * w, random.nextFloat() * h * .5f) }
+                line.alpha = 45
+                for (a in nodes) for (b in nodes)
+                    if (a.x < b.x && hypot(a.x - b.x, a.y - b.y) < w * .3f) c.drawLine(a.x, a.y, b.x, b.y, line)
+                fill.alpha = 190
+                nodes.forEachIndexed { k, p -> if (k % 4 == 0) spark(p.x, p.y, 9f) else c.drawCircle(p.x, p.y, 2f, fill) }
+            }
+            else -> for (k in 0 until 7) { // أشعة نور من فوق
+                fill.shader = LinearGradient(0f, 0f, 0f, h * .58f, 0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+                val x = w * (k / 6f * 1.5f - .25f)
+                c.drawPath(Path().apply {
+                    moveTo(w * .5f, -h * .12f); lineTo(x, h * .6f); lineTo(x + w * .09f, h * .6f); close()
+                }, fill)
+                fill.shader = null
+            }
+        }
+        // نجوم صغيرة ودواير نور في كل الصفحات
+        fill.shader = null
+        repeat(70) {
+            fill.alpha = 40 + random.nextInt(130)
+            c.drawCircle(random.nextFloat() * w, random.nextFloat() * h * .55f, .5f + random.nextFloat(), fill)
+        }
+        repeat(5) {
+            val x = random.nextFloat() * w; val y = random.nextFloat() * h * .5f; val r = 14 + random.nextFloat() * 26
+            fill.alpha = 16; c.drawCircle(x, y, r, fill)
+            line.alpha = 30; c.drawCircle(x, y, r, line)
+        }
     }
 
     private fun scatter(force: Float) = dots.forEach {
@@ -249,12 +306,22 @@ class IntroView(context: Context) : View(context) {
         var cursor = 0f
         for (k in word.indices) {
             val t = ease((age - .05f - k * .05f) / .6f)
-            semi.color = alpha(Color.WHITE, t)
-            c.drawText(word, k, k + 1, cursor, (1 - t) * 18, semi)
+            // مع كل تنقل: الحرف يطلع لفوق ويرجع من تحت، واحد ورا التاني
+            val r = if (changed == 0L) 1f else smooth((since - k * .045f) / .5f)
+            val roll = if (r < .5f) -r * 2 else (1 - r) * 2
+            val side = if (current >= prev) 1f else -1f
+            semi.color = alpha(Color.WHITE, t * abs(r - .5f) * 2)
+            c.drawText(word, k, k + 1, cursor, (1 - t) * 18 + roll * side * 30, semi)
             cursor += widths[k]
         }
         c.restore()
-        bar(brandY - 11, brandY + 1, move) // خط صغير على قد الاسم
+        // الخط الصغير: يتمسح وبعدين يترسم من تاني
+        val erase = if (changed == 0L) 0f else smooth(since / .25f)
+        if (changed != 0L && since < .3f) bar(brandY - 11 + 12 * erase, brandY + 1, move)
+        else {
+            val draw = if (changed == 0L) 1f else smooth((since - .3f) / .4f)
+            bar(brandY - 11, brandY - 11 + 12 * draw, move)
+        }
 
         // الخط الجانبي: من أول العنوان لآخر سطر في الوصف
         val desc = layouts[current].second
