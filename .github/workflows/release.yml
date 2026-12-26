@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: "رقم الإصدار، مثال: 1.0 أو 1.1"
+        description: "رقم الإصدار برقمين بعد النقطة، مثال: 1.05 أو 1.50"
         required: true
         type: string
       title:
@@ -101,13 +101,13 @@ jobs:
 
           # 1.0 -> versionCode 10000, shown to students as 1.0
           VERSION_NAME="0.$VERSION_CODE"
-          if [[ "$VERSION_CODE" =~ ^([0-9]+)\.([0-9]{1,2})$ ]]; then
+          if [[ "$VERSION_CODE" =~ ^([0-9]+)\.([0-9]{2})$ ]]; then
             VERSION_NAME="$VERSION_CODE"
             VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100))
           fi
 
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]] || (( VERSION_CODE < 1 )); then
-            echo "Invalid versionCode."
+            echo "::error::Invalid version. Use two digits after the dot, e.g. 1.05 or 1.50"
             exit 1
           fi
 
@@ -252,7 +252,9 @@ jobs:
           jq '.apkUrl = "https://by-him-download-94px.vercel.app/app/ByHim-v\(.versionCode).apk"' \
             release-assets/update.json > "$RUNNER_TEMP/site/app/update.json"
           cd "$RUNNER_TEMP/site"
-          cp "$GITHUB_WORKSPACE"/release-images/* app/
+          # Publish only the pictures this update uses, never the whole release-images folder.
+          rm -f app/Screenshot_*
+          find "$GITHUB_WORKSPACE/release-assets" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -exec cp {} app/ \;
           sed -i 's#https://github.com/by-him/By-him-server/releases/download/v[0-9]*/\([^"]*\.\(jpg\|jpeg\|png\|webp\)\)#https://by-him-download-94px.vercel.app/app/\1#gI' app/update.json
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"

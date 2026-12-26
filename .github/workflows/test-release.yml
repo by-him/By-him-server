@@ -24,8 +24,8 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
           LATEST=$(curl -fsSL https://by-him-download-94px.vercel.app/app/update.json | jq -er .versionCode)
-          CODE=$((LATEST - 1))
-          if (( CODE >= 10000 )); then NAME="$((CODE / 10000)).$((CODE % 10000 / 100))"; else NAME="0.$CODE"; fi
+          CODE=$((LATEST + 1))
+          if (( CODE >= 10000 )); then NAME="$(printf '%d.%02d' $((CODE / 10000)) $((CODE % 10000 / 100)))"; else NAME="0.$CODE"; fi
           bash ./gradlew --no-daemon assembleRelease -PreleaseVersionCode=$CODE -PreleaseVersionName=$NAME
       - uses: actions/upload-artifact@v4
         with:

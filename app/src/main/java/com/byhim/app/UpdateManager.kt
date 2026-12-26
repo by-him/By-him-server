@@ -34,7 +34,7 @@ class UpdateManager(private val activity: Activity) {
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
         private const val PREF_SHA = "download_sha"
-        private const val CHECK_EVERY_MS = 30_000L
+        private const val CHECK_EVERY_MS = 60_000L
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -83,12 +83,6 @@ class UpdateManager(private val activity: Activity) {
         } catch (e: Exception) {
             android.util.Log.w("BYHIM_UPDATE", "Could not schedule update job: ${e.message}")
         }
-        // The push comes from another thread; retry because the site takes a moment to publish.
-        PushService.onUpdatePush = {
-            main.post { if (resumed) checkForUpdate() }
-            main.postDelayed({ if (resumed) checkForUpdate() }, 20_000)
-            main.postDelayed({ if (resumed) checkForUpdate() }, 60_000)
-        }
         // Ask for notifications after the intro has appeared.
         main.postDelayed({ askNotifications() }, 7000)
         activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -109,7 +103,6 @@ class UpdateManager(private val activity: Activity) {
 
             override fun onActivityDestroyed(a: Activity) {
                 if (a !== activity) return
-                PushService.onUpdatePush = null
                 main.removeCallbacks(watcher)
                 stopPolling()
                 view = null
@@ -146,7 +139,7 @@ class UpdateManager(private val activity: Activity) {
     }
 
     private fun fetch(url: String): ReleaseInfo? = try {
-        val connection = (URL("$url?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Accept", "application/json")
@@ -236,6 +229,7 @@ class UpdateManager(private val activity: Activity) {
     /** Returns true when the update screen handled the back button. */
     fun onBack(): Boolean {
         val screen = view ?: return false
+        if (screen.closeSheet()) return true
         val busy = listOf(UpdateView.State.CHECKING, UpdateView.State.DOWNLOADING, UpdateView.State.VERIFYING, UpdateView.State.INSTALLING)
         if (screen.state !in busy) dismiss()
         return true

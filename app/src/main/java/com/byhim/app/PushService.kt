@@ -15,9 +15,6 @@ class PushService : FirebaseMessagingService() {
         const val TOPIC = "all"
         private const val CHANNEL = "news"
 
-        /** Set while the app is alive, so an update push is checked right away. */
-        @Volatile var onUpdatePush: (() -> Unit)? = null
-
         fun createChannel(context: Context) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(CHANNEL, "الإشعارات", NotificationManager.IMPORTANCE_HIGH)
@@ -26,7 +23,6 @@ class PushService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.notification?.tag == "byhim-update") onUpdatePush?.invoke()
         val title = message.notification?.title ?: message.data["title"] ?: "BY HIM"
         val body = message.notification?.body ?: message.data["body"] ?: return
         createChannel(this)
