@@ -18,7 +18,6 @@ import java.net.URL
 /** Checks for a new version in the background and notifies the student once per version. */
 class UpdateJob : JobService() {
     companion object {
-        private const val URL_JSON = "https://by-him-download-94px.vercel.app/app/update.json"
         private const val JOB_ID = 41
         private const val CHANNEL = "updates"
 
@@ -48,16 +47,23 @@ class UpdateJob : JobService() {
 
     override fun onStopJob(params: JobParameters) = true
 
-    private fun check() {
-        val connection = URL(URL_JSON).openConnection() as HttpURLConnection
+    private fun read(url: String): JSONObject {
+        val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
         connection.readTimeout = 12000
         connection.setRequestProperty("Cache-Control", "no-cache")
-        val json = try {
+        return try {
             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun check() {
+        // نفس مصادر الفحص اللي جوه التطبيق، وأعلى إصدار هو اللي يكسب
+        val json = UpdateManager.UPDATE_URLS
+            .mapNotNull { url -> runCatching { read(url) }.getOrNull() }
+            .maxByOrNull { it.optInt("versionCode") } ?: return
         val latest = json.getInt("versionCode")
         @Suppress("DEPRECATION")
         val current = packageManager.getPackageInfo(packageName, 0).versionCode

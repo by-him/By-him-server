@@ -27,7 +27,7 @@ import java.util.concurrent.Executors
 class UpdateManager(private val activity: Activity) {
     companion object {
         // Both must be public. The highest versionCode wins, so either one can publish an update.
-        private val UPDATE_URLS = listOf(
+        val UPDATE_URLS = listOf(
             "https://by-him-download-94px.vercel.app/app/update.json",
             "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
         )
@@ -77,9 +77,7 @@ class UpdateManager(private val activity: Activity) {
             android.util.Log.w("BYHIM_UPDATE", "Could not schedule update job: ${e.message}")
         }
         // Ask for notifications after the intro has appeared.
-        if (Build.VERSION.SDK_INT >= 33) main.postDelayed({
-            if (!activity.isFinishing) activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
-        }, 7000)
+        main.postDelayed({ askNotifications() }, 7000)
         activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
                 if (a !== activity) return
@@ -104,6 +102,12 @@ class UpdateManager(private val activity: Activity) {
             override fun onActivityStopped(a: Activity) {}
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
         })
+    }
+
+    /** Waits while the update screen is open; dismiss() asks again. */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || view != null || activity.isFinishing || activity.isDestroyed) return
+        activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
     fun checkForUpdate() {
@@ -181,6 +185,7 @@ class UpdateManager(private val activity: Activity) {
         view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
         onVisibility(false)
+        askNotifications()
     }
 
     /** Returns true when the update screen handled the back button. */
