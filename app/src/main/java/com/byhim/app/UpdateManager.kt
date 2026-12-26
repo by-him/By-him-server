@@ -160,6 +160,7 @@ class UpdateManager(private val activity: Activity) {
     private fun show(found: ReleaseInfo, ready: Boolean) {
         if (activity.isFinishing || activity.isDestroyed || view != null || found.versionCode == skippedVersion) return
         release = found
+        prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
         val screen = UpdateView(activity).apply {
             fromVersion = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull().orEmpty()
             toVersion = found.versionName

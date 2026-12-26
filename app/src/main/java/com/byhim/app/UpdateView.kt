@@ -34,8 +34,8 @@ class UpdateView(context: Context) : View(context) {
     private val face = resources.getFont(R.font.readex)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
-    private val green = 0xFF0F9D70.toInt()
-    private val pale = 0xFF8EF0CC.toInt()
+    private val green = 0xFF0B8A69.toInt()
+    private val pale = 0xFFB9C8F2.toInt()
     private val primary = RectF()
     private val secondary = RectF()
     private var pressed: RectF? = null
@@ -50,9 +50,9 @@ class UpdateView(context: Context) : View(context) {
         val w = nw / d
         val h = nh / d
         back = LinearGradient(0f, 0f, 0f, h,
-            intArrayOf(0xFF3FE0AA.toInt(), 0xFF10A878.toInt(), 0xFF064D45.toInt(), Color.BLACK),
+            intArrayOf(0xFF19C39A.toInt(), 0xFF0B8A69.toInt(), 0xFF0E1A2B.toInt(), Color.BLACK),
             floatArrayOf(0f, .25f, .5f, .74f), Shader.TileMode.CLAMP)
-        glow = RadialGradient(w * .95f, h * .08f, w * .62f, 0xFFD2FFF0.toInt(), 0x00D2FFF0, Shader.TileMode.CLAMP)
+        glow = RadialGradient(w * .95f, h * .08f, w * .62f, 0x66D2FFF0, 0x00D2FFF0, Shader.TileMode.CLAMP)
         dots = build(w.toInt(), (h * .46f).toInt())
     }
 
@@ -73,10 +73,10 @@ class UpdateView(context: Context) : View(context) {
         bmp.recycle()
         val random = Random(4)
         val found = ArrayList<Dot>()
-        for (y in 0 until bh step 6) for (x in 0 until bw step 6) {
+        for (y in 0 until bh step 5) for (x in 0 until bw step 5) {
             if (px[y * bw + x] ushr 24 <= 128) continue
             found.add(Dot(x + random.nextFloat() * 4 - 2, y + 40 + random.nextFloat() * 4 - 2,
-                1f + random.nextInt(3) * .6f, random.nextInt(3) == 0, random.nextFloat() * 6.3f))
+                1.2f + random.nextInt(3) * .45f, random.nextInt(3) == 0, random.nextFloat() * 6.3f))
         }
         dotsTop = found.minOfOrNull { it.y } ?: 0f
         dotsBottom = found.maxOfOrNull { it.y } ?: 0f
@@ -122,7 +122,7 @@ class UpdateView(context: Context) : View(context) {
         for (dot in dots) {
             val x = dot.x + sin(clock / 700f + dot.phase) * 1.3f
             val y = dot.y + cos(clock / 800f + dot.phase) * 1.3f
-            paint.color = if (dot.pale) pale else Color.WHITE
+            paint.color = if (dot.pale) pale else 0xFFE4ECFF.toInt()
             paint.alpha = if (dot.y >= litFrom) 255 else 60
             c.drawCircle(x, y, dot.r, paint)
         }
