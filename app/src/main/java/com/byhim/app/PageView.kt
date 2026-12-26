@@ -237,7 +237,10 @@ open class PageView(context: Context) : View(context) {
             hits.clear()
         }
         c.restore()
-        if (animating()) postInvalidateOnAnimation() else lastFrame = 0L
+        if (animating()) postInvalidateOnAnimation() else {
+            lastFrame = 0L
+            if (!paged) postInvalidateDelayed(100)
+        }
     }
 
     /** False only when the next frame would look exactly like this one. */
@@ -277,39 +280,68 @@ open class PageView(context: Context) : View(context) {
     }
 
     private val images = HashMap<String, Bitmap?>()
+    private val loadedAt = HashMap<String, Long>()
+    private val failed = HashSet<String>()
+    private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
     private fun image(url: String): Bitmap? {
         if (!url.startsWith("https://")) return null
         if (url !in images) {
             images[url] = null
             Thread {
                 val bmp = runCatching {
-                    val bytes = java.net.URL(url).openStream().use { it.readBytes() }
+                    val link = java.net.URL(url).openConnection().apply { connectTimeout = 12000; readTimeout = 15000 }
+                    val bytes = link.getInputStream().use { it.readBytes() }
                     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                     o.inSampleSize = max(1, o.outWidth / 900); o.inJustDecodeBounds = false
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
                 }.getOrNull()
-                post { images[url] = bmp; invalidate() }
+                post {
+                    images[url] = bmp; loadedAt[url] = now()
+                    if (bmp == null) failed.add(url)
+                    invalidate()
+                }
             }.start()
         }
         return images[url]
     }
 
-    /** Draws the picture at its own ratio; returns the height used (0 until loaded). */
-    private fun picture(c: Canvas?, url: String, x: Float, y: Float, width: Float): Float {
-        val b = image(url) ?: return 0f
-        val hh = min(width * b.height / b.width, width * .75f)
-        if (c != null) {
-            val r = RectF(x, y, x + width, y + hh)
-            c.save(); c.clipPath(Path().apply { addRoundRect(r, 18f, 18f, Path.Direction.CW) })
-            val cropH = (b.width * hh / width).toInt().coerceAtMost(b.height)
-            val from = Rect(0, (b.height - cropH) / 2, b.width, (b.height + cropH) / 2)
-            c.drawBitmap(b, from, r, Paint(Paint.FILTER_BITMAP_FLAG)); c.restore()
-        }
-        return hh + 10
+    private fun hasPicture(url: String) = url.startsWith("https://") && url !in failed
+
+    /** Keeps the picture's own ratio within sensible limits; 16:9 while loading. */
+    private fun pictureHeight(url: String, width: Float, limit: Float = 10000f): Float {
+        if (!hasPicture(url)) return 0f
+        val b = image(url)
+        val ratio = if (b == null) .5625f else (b.height.toFloat() / b.width).coerceIn(.45f, 1f)
+        return min(width * ratio, limit)
     }
 
-    /** One feature card. Pass c = null to only measure. */
+    /** Center-cropped into r, with rounded corners given as [top, bottom]. */
+    private fun picture(c: Canvas, url: String, r: RectF, top: Float, bottom: Float) {
+        if (!hasPicture(url) || r.height() <= 0f) return
+        val clip = Path().apply {
+            addRoundRect(r, floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom), Path.Direction.CW)
+        }
+        c.save(); c.clipPath(clip)
+        val b = image(url)
+        val fade = if (b == null) 0f else ((now() - (loadedAt[url] ?: 0L)) / 280f).coerceIn(0f, 1f)
+        if (fade < 1f) {
+            paint.style = Paint.Style.FILL; paint.color = argb(0x14FFFFFF)
+            c.drawRect(r, paint)
+        }
+        if (b != null) {
+            val scale = max(r.width() / b.width, r.height() / b.height)
+            val sw = (r.width() / scale).toInt(); val sh = (r.height() / scale).toInt()
+            val from = Rect((b.width - sw) / 2, (b.height - sh) / 2, (b.width + sw) / 2, (b.height + sh) / 2)
+            picturePaint.alpha = (fade * 255).toInt()
+            c.drawBitmap(b, from, r, picturePaint)
+            if (fade < 1f) restless = true
+        }
+        c.restore()
+    }
+
+    /** One feature card: edge-to-edge picture, tag, title, text. Pass c = null to only measure. */
     private fun card(c: Canvas?, item: Item, x: Float, y: Float, width: Float): Float {
         val (name, color) = when (item.tag) {
             "جديد" -> "إضافة جديدة" to 0xFF2EE6A6L
@@ -318,72 +350,135 @@ open class PageView(context: Context) : View(context) {
             "إصلاح" -> "إصلاح" to 0xFFFFB03AL
             else -> item.tag to 0xFFC4B0FFL
         }
-        val inner = width - 32
-        val title = layout(item.title, inner, 19f, 700, Color.WHITE, false, 1.2f)
-        val body = if (item.text.isEmpty()) null else layout(item.text, inner, 13.5f, 300, argb(0xFFCFC8E8), false, 1.4f)
-        val pic = picture(null, item.image, x + 16, 0f, inner)
-        val height = 14 + pic + (if (name.isEmpty()) 0 else 32) + title.height + (body?.let { it.height + 6 } ?: 0) + 14
+        val inner = width - 36
+        val title = layout(item.title, inner, 17f, 700, Color.WHITE, false, 1.25f)
+        val body = if (item.text.isEmpty()) null else layout(item.text, inner, 13.5f, 300, argb(0xFFCFC8E8), false, 1.5f)
+        val pic = pictureHeight(item.image, width)
+        val height = pic + 16 + (if (name.isEmpty()) 0 else 32) + title.height + (body?.let { it.height + 6 } ?: 0) + 18
         if (c == null) return height
         val r = RectF(x, y, x + width, y + height)
-        box(c, r, 24f, argb(0x14FFFFFF), argb(0x26FFFFFF))
-        var py = y + 14
-        picture(c, item.image, x + 16, py, inner); py += pic
+        box(c, r, 22f, argb(0x12FFFFFF))
+        picture(c, item.image, RectF(x, y, x + width, y + pic), 22f, 0f)
+        var py = y + pic + 16
         if (name.isNotEmpty()) {
-            val tw = font(11.5f, 700).measureText(name) + 24
-            val chip = RectF(r.right - 16 - tw, py, r.right - 16, py + 24)
-            box(c, chip, 12f, argb(color, .18f))
-            text(c, name, chip.left, py + 3, tw, 11.5f, 700, argb(color)); py += 32
+            val tw = font(11.5f, 700).measureText(name) + 34
+            val chip = RectF(r.right - 18 - tw, py, r.right - 18, py + 24)
+            box(c, chip, 8f, argb(color, .16f))
+            paint.color = argb(color); c.drawCircle(chip.right - 11, chip.centerY(), 3f, paint)
+            text(c, name, chip.left + 6, py + 3.5f, tw - 24, 11.5f, 700, argb(color)); py += 32
         }
-        c.save(); c.translate(x + 16, py); title.draw(c)
+        c.save(); c.translate(x + 18, py); title.draw(c)
         body?.let { c.translate(0f, title.height + 6f); it.draw(c) }
         c.restore()
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f; paint.color = argb(0x1FFFFFFF)
+        c.drawRoundRect(r, 22f, 22f, paint); paint.style = Paint.Style.FILL
         return height
     }
 
     private var blur: Bitmap? = null
+    private var blurAt = 0L
+    private var blurA = IntArray(0); private var blurB = IntArray(0)
+    private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.7f) })
+    }
+
+    private fun behind() = (parent as? android.view.ViewGroup)?.getChildAt(0)?.takeIf { it !== this && it.width > 0 }
+
+    /** A small blurred copy of the screen behind, refreshed ten times a second. */
+    private fun frost() {
+        val view = behind() ?: return
+        if (blur != null && now() - blurAt < 100) return
+        blurAt = now()
+        val bw = max(1, view.width / 12); val bh = max(1, view.height / 12)
+        val bmp = blur?.takeIf { it.width == bw && it.height == bh }
+            ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { blur = it; blurA = IntArray(bw * bh); blurB = IntArray(bw * bh) }
+        bmp.eraseColor(Color.BLACK)
+        Canvas(bmp).apply { scale(bw.toFloat() / view.width, bh.toFloat() / view.height); view.draw(this) }
+        bmp.getPixels(blurA, 0, bw, 0, 0, bw, bh)
+        repeat(3) { smear(blurA, blurB, bw, bh, 1, bw); smear(blurB, blurA, bh, bw, bw, 1) }
+        bmp.setPixels(blurA, 0, bw, 0, 0, bw, bh)
+    }
+
+    /** One box-blur pass along lines of length n. */
+    private fun smear(src: IntArray, dst: IntArray, n: Int, count: Int, step: Int, jump: Int) {
+        val rad = 2
+        for (l in 0 until count) {
+            var red = 0; var green = 0; var blue = 0
+            fun add(i: Int, sign: Int) {
+                val p = src[l * jump + i.coerceIn(0, n - 1) * step]
+                red += sign * (p shr 16 and 255); green += sign * (p shr 8 and 255); blue += sign * (p and 255)
+            }
+            for (j in -rad..rad) add(j, 1)
+            for (i in 0 until n) {
+                dst[l * jump + i * step] = Color.rgb(red / 5, green / 5, blue / 5)
+                add(i + rad + 1, 1); add(i - rad, -1)
+            }
+        }
+    }
+
+    private fun short(s: String, width: Float, size: Float, weight: Int, color: Int, max: Int): StaticLayout {
+        val p = TextPaint(font(size, weight)).apply { this.color = color }
+        return StaticLayout.Builder.obtain(s, 0, s.length, p, width.toInt())
+            .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f)
+            .setMaxLines(max).setEllipsize(TextUtils.TruncateAt.END).build()
+    }
+
+    private fun draw(c: Canvas, l: StaticLayout, x: Float, y: Float) {
+        c.save(); c.translate(x, y); l.draw(c); c.restore()
+    }
+
+    /** A full-width text button in the lower part of the message card. */
+    private fun row(c: Canvas, r: RectF, label: String, weight: Int, action: () -> Unit) {
+        paint.style = Paint.Style.FILL; paint.color = argb(0x26FFFFFF)
+        c.drawRect(r.left, r.top, r.right, r.top + .7f, paint)
+        if (held && r.contains(downX, downY)) { paint.color = argb(0x17FFFFFF); c.drawRect(r, paint) }
+        text(c, label, r.left, r.centerY() - 11, r.width(), 16f, weight, Color.WHITE)
+        hits.add(r to action)
+    }
 
     private fun ask(c: Canvas, small: Boolean) {
         val t = since(born) - .1f
         if (t < 0) return
-        if (blur == null) (parent as? android.view.ViewGroup)?.getChildAt(0)?.takeIf { it !== this && it.width > 0 }?.let { behind ->
-            val bmp = Bitmap.createBitmap(max(1, width / 20), max(1, height / 20), Bitmap.Config.ARGB_8888)
-            Canvas(bmp).apply { scale(.05f, .05f); behind.draw(this) }
-            blur = bmp
-        }
-        val all = RectF(0f, 0f, w, h)
-        blur?.let { c.drawBitmap(it, null, all, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = (ease(t / .4f) * 255).toInt() }) }
-        paint.color = argb(0x99000000, t / .4f); c.drawRect(all, paint)
+        frost()
+        val shown = ease(t / .28f)
+        paint.style = Paint.Style.FILL; paint.color = argb(0x80000000, shown)
+        c.drawRect(0f, 0f, w, h, paint)
 
         val n = notes()
-        val cw = min(360f, w - 40); val x = (w - cw) / 2; val inner = cw - 32
-        val shown = n.items.take(2)
-        val rest = n.items.size - shown.size
-        var content = 30f + picture(null, n.image, 0f, 0f, inner)
-        shown.forEach { content += card(null, it, 0f, 0f, inner) + 10 }
-        if (rest > 0) content += 28
-        val view = min(content, h - top0 - bot - 250)
-        val height = 84 + view + 116
-        val y = (h - height) / 2
-        maxScroll = max(0f, content - view)
+        val cw = min(312f, w - 56); val inner = cw - 36
+        val image = n.image.ifEmpty { n.items.firstOrNull { it.image.isNotEmpty() }?.image.orEmpty() }
+        val title = short(n.title, inner, 19f, 700, Color.WHITE, 2)
+        val summary = short(n.intro.ifEmpty { n.items.joinToString("، ") { it.title } }, inner, 13.5f, 400, argb(0xFFE4E2EA), 2)
+        val fixed = 80f + 34 + 12 + title.height + 6 + summary.height + 18 + 104
+        val pic = pictureHeight(image, inner, max(0f, h - top0 - bot - fixed - 40))
+        val height = fixed + pic - if (pic == 0f) 12f else 0f
+        val x = (w - cw) / 2; val y = (h - height) / 2
+        val r = RectF(x, y, x + cw, y + height)
+        maxScroll = 0f
+
         c.save()
-        val k = lerp(.85f, 1f, spring(t / .5f)); c.scale(k, k, w / 2, h / 2)
-        box(c, RectF(x, y, x + cw, y + height), 30f, argb(0xD91C1A24), argb(0x33FFFFFF))
-        text(c, "تحديث جديد", x, y + 18, cw, 21f, 700, Color.WHITE)
-        text(c, "الإصدار $toVersion", x, y + 50, cw, 13f, 400, argb(0xFFB8B0CC))
-        paint.color = argb(0x26FFFFFF); c.drawRect(x, y + 80, x + cw, y + 81, paint)
-        c.drawRect(x, y + 84 + view + 6, x + cw, y + 84 + view + 7, paint)
-        c.save(); c.clipRect(x, y + 84, x + cw, y + 84 + view)
-        var py = y + 86 - scrolled
-        text(c, "إيه الجديد؟", x + 16, py, inner, 15f, 700, Color.WHITE, false); py += 28
-        py += picture(c, n.image, x + 16, py, inner)
-        shown.forEach { py += card(c, it, x + 16, py, inner) + 10 }
-        if (rest > 0) text(c, "و $rest كمان… ادخل حدّث وشوفهم", x + 16, py, inner, 13f, 400, argb(0xFFC4B0FF))
-        c.restore()
-        val by = y + 84 + view + 16
-        button(c, RectF(x + 16, by, x + cw - 16, by + 52), "حدّث دلوقتي", 15f, 700, Color.WHITE, argb(0xFF7C4DFF)) {
+        val k = lerp(1.12f, 1f, ease(t / .34f)); c.scale(k, k, w / 2, h / 2)
+        val layer = if (shown < 1f) c.saveLayerAlpha(x - 2, y - 2, r.right + 2, r.bottom + 2, (shown * 255).toInt()) else c.save()
+        val shape = Path().apply { addRoundRect(r, 18f, 18f, Path.Direction.CW) }
+        c.clipPath(shape)
+        blur?.let { c.drawBitmap(it, null, RectF(0f, 0f, w, h), frostPaint) }
+        paint.color = argb(0xB31B1B1F); c.drawRect(r, paint)
+
+        text(c, "تحديث التطبيق", x, y + 20, cw, 18f, 700, Color.WHITE)
+        text(c, "الإصدار $toVersion جاهز", x, y + 47, cw, 13.5f, 400, argb(0xFFD2D0D8))
+        paint.color = argb(0x26FFFFFF); c.drawRect(x + 18, y + 79, x + cw - 18, y + 79.7f, paint)
+        var py = y + 90
+        text(c, "إيه الجديد؟", x + 18, py, inner, 12.5f, 700, argb(0xFF9D9AA8), false); py += 24
+        if (pic > 0f) { picture(c, image, RectF(x + 18, py, x + 18 + inner, py + pic), 10f, 10f); py += pic + 12 }
+        draw(c, title, x + 18, py); py += title.height + 6
+        draw(c, summary, x + 18, py)
+        row(c, RectF(x, r.bottom - 104, r.right, r.bottom - 52), "حدّث دلوقتي", 700) {
             if (openedAt == 0L) { openedAt = now(); scrolled = 0f }
         }
-        button(c, RectF(x + 16, by + 56, x + cw - 16, by + 96), "بعدين", 14f, 400, argb(0xA0FFFFFF), 0) { onSecondary() }
+        row(c, RectF(x, r.bottom - 52, r.right, r.bottom), "بعدين", 400) { onSecondary() }
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f; paint.color = argb(0x26FFFFFF)
+        c.drawRoundRect(r, 18f, 18f, paint); paint.style = Paint.Style.FILL
+        c.restoreToCount(layer)
         c.restore()
     }
 
@@ -440,7 +535,9 @@ open class PageView(context: Context) : View(context) {
         y -= scrolled
         val start = y
         if (n.intro.isNotEmpty()) y += text(c, n.intro, 24f, y, w - 48, 14.5f, 300, argb(0xFFD6C8FF), true, 1.6f) + 14
-        y += picture(c, n.image, 20f, y, w - 40)
+        val hero = pictureHeight(n.image, w - 40)
+        if (hero > 0f) { picture(c, n.image, RectF(20f, y, w - 20, y + hero), 22f, 22f); y += hero + 18 }
+        text(c, "الجديد في النسخة", 24f, y, w - 48, 13f, 700, argb(0xFFB9A8E8), false); y += 28
         n.items.forEachIndexed { i, item ->
             val rh = card(null, item, 20f, y, w - 40)
             appear(c, u, .85f + i * .13f, RectF(20f, y, w - 20, y + rh)) { card(c, item, 20f, y, w - 40) }
