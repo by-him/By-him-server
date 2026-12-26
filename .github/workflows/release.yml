@@ -133,7 +133,7 @@ jobs:
           data = {
               "versionCode": int(code),
               "versionName": name,
-              "changelog": "تحديث BY HIM: تحسينات وإصلاحات.",
+              "changelog": "التحديث الصايع ده يارب يشتغل",
               "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk}",
               "sha256": sha
           }
