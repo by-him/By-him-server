@@ -25,7 +25,7 @@ class WelcomeView(
             if (prefs.getInt("seen", 0) == code) return null
             if (info.firstInstallTime == info.lastUpdateTime) { remember(); return null }
             val parts = name.split('.')
-            val before = old ?: if (parts.size == 2) parts[0] + "." + max(0, (parts[1].toIntOrNull() ?: 1) - 1) else name
+            val before = old ?: if (parts.size == 2) parts[0] + "." + max(0, (parts[1].toIntOrNull() ?: 1) - 1).toString().padStart(parts[1].length, '0') else name
             val notes = prefs.getString("notes_$code", null).orEmpty()
             val view = WelcomeView(activity, before, name, notes) { remember(); onClose() }
             activity.addContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
