@@ -229,6 +229,7 @@ class UpdateManager(private val activity: Activity) {
     /** Returns true when the update screen handled the back button. */
     fun onBack(): Boolean {
         val screen = view ?: return false
+        if (screen.closeSheet()) return true
         val busy = listOf(UpdateView.State.CHECKING, UpdateView.State.DOWNLOADING, UpdateView.State.VERIFYING, UpdateView.State.INSTALLING)
         if (screen.state !in busy) dismiss()
         return true

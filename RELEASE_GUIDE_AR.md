@@ -17,9 +17,9 @@
 ## نشر إصدار
 1. ارفع محتويات مجلد `byhim` إلى جذر المستودع، مع الاحتفاظ بمجلد `.github/workflows`.
 2. تأكد أن الأسرار الأربعة موجودة في إعدادات المستودع.
-3. أنشئ Tag رقميًا مثل `v30` من آخر Commit تريد نشره.
-4. عند دفع الـ Tag يبدأ `BY HIM Android Release` تلقائيًا.
-5. يقرأ Workflow رقم الإصدار من الـ Tag: `v30` ينتج `versionCode=30` و`versionName=0.30`.
+3. شغّل `BY HIM Android Release` من Actions → Run workflow، واكتب الإصدار برقمين بعد النقطة (`1.05`، `1.10`، `1.50`) ويكون أعلى من المنشور.
+4. أو ادفع Tag بنفس الصيغة مثل `v1.10`.
+5. `1.10` ينتج `versionCode=11000` و`versionName=1.10`.
 6. عند نجاحه ستجد APK و`update.json` و`SHA256SUMS` في GitHub Release.
 
 لا تعِد استخدام رقم `versionCode` سبق نشره. يجب أن يكون كل إصدار أعلى من السابق.
@@ -28,7 +28,7 @@
 التطبيق يطلب هذا الملف من:
 `https://github.com/by-him/By-him-server/releases/latest/download/update.json`
 
-ويحمّل APK من الرابط الموجود في `apkUrl`. هذا المسار لا يعمل من التطبيق إذا كان المستودع أو الـ Release خاصًا؛ لا يمكن تضمين GitHub Personal Access Token بأمان داخل APK. قبل تفعيل التحديث للمستخدمين، اجعل مستودع التوزيع والـ Releases والـ Assets عامة، أو استضف `update.json` وملفات APK على خدمة تنزيل عامة عبر HTTPS ثم حدّث `UPDATE_JSON_URL` في `UpdateManager.kt`.
+ويحمّل APK من الرابط الموجود في `apkUrl`. هذا المسار لا يعمل من التطبيق إذا كان المستودع أو الـ Release خاصًا؛ لا يمكن تضمين GitHub Personal Access Token بأمان داخل APK. قبل تفعيل التحديث للمستخدمين، اجعل مستودع التوزيع والـ Releases والـ Assets عامة، أو استضف `update.json` وملفات APK على خدمة تنزيل عامة عبر HTTPS ثم حدّث `UPDATE_URLS` في `UpdateManager.kt`.
 
 ## التثبيت والتوافق
 - Android يعرض مثبت الحزم الرسمي ويطلب موافقة المستخدم.
