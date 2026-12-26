@@ -223,6 +223,31 @@ jobs:
           git diff --cached --quiet || git commit -m "release $VERSION_NAME"
           git push
 
+      - name: Send push notification
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import json, os
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+
+          info = json.loads(os.environ["FIREBASE_SA"])
+          creds = service_account.Credentials.from_service_account_info(
+              info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+          r = AuthorizedSession(creds).post(
+              f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
+              json={"message": {
+                  "topic": "all",
+                  "notification": {"title": "تحديث جديد من BY HIM",
+                                   "body": os.environ.get("TITLE") or "دوس هنا عشان تحدّث"},
+                  "android": {"priority": "HIGH"}}})
+          print(r.status_code, r.text)
+          r.raise_for_status()
+          PY
+
       - name: Remove temporary signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/byhim-release.p12"
