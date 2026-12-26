@@ -206,11 +206,10 @@ class IntroView(context: Context) : View(context) {
         c.drawColor(Color.BLACK)
         c.save(); c.scale(d, d)
 
-        val skipY = h - bottom - 34
-        val barY = skipY - 62
-        val descTop = barY - 100
-        val titleY = descTop - 16
-        val brandY = titleY - 42
+        val barY = h - bottom - 54
+        val descTop = barY - 116
+        val titleY = descTop - 22
+        val brandY = titleY - 48
         val right = w - 42
 
         // الخلفية: تنور بعد ما الاسم يقرب يوصل
@@ -285,7 +284,7 @@ class IntroView(context: Context) : View(context) {
         title(c, current, titleY, right, size, entry, dir, false)
         body(c, current, descTop, entry - .14f, dir, false)
 
-        if (!done) controls(c, time, age, step, barY, skipY)
+        if (!done) controls(c, time, age, step, barY)
         c.restore()
         if (!done && !held && age > 2.4f) {
             progress = min(1f, progress + step / 360f)
@@ -364,7 +363,7 @@ class IntroView(context: Context) : View(context) {
         }
     }
 
-    private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float, skipY: Float) {
+    private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float) {
         val enter = ease((age - 1.9f) / .7f)
         val color = pages[i].color
         val blend = 1 - .8f.pow(step)
@@ -403,10 +402,37 @@ class IntroView(context: Context) : View(context) {
             edge -= pw + 10
         }
         c.restore()
-        val late = ease((age - 2.05f) / .7f)
-        val cy = skipY + (1 - late) * 24
-        if (i < pages.size - 1) chip(c, "تخطي", 24f, cy, late)
-        if (i > 0) chip(c, "رجوع", w - 96, cy, late)
+        if (i < pages.size - 1) glass(c, ease((age - 2.05f) / .7f))
+    }
+
+    private var small: Bitmap? = null
+    private val skip = RectF()
+
+    /** Frosted capsule: redraws what is behind it very small, then stretches it, every frame. */
+    private fun glass(c: Canvas, a: Float) {
+        val top = (rootWindowInsets?.systemWindowInsetTop ?: 0) / d + 14
+        skip.set(20f, top, 104f, top + 38)
+        if (a <= 0f) return
+        val k = 1f / 7
+        val bmp = small ?: Bitmap.createBitmap(14, 7, Bitmap.Config.ARGB_8888).also { small = it }
+        val mini = Canvas(bmp)
+        mini.scale(k, k); mini.translate(-skip.left, -skip.top)
+        mini.drawBitmap(backs[i], null, screen, image.apply { alpha = 255 })
+        point.color = alpha(Color.WHITE, 1f); point.strokeWidth = 4f
+        for (p in dots) mini.drawPoint(p.x, p.y, point)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(skip, 19f, 19f, Path.Direction.CW) })
+        image.alpha = (a * 255).toInt()
+        c.drawBitmap(bmp, null, RectF(skip.left, skip.top, skip.left + 14 / k, skip.top + 7 / k), image)
+        c.drawColor(alpha(Color.WHITE, .15f * a))
+        c.restore()
+        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        paint.color = alpha(Color.WHITE, .25f * a)
+        c.drawRoundRect(skip, 19f, 19f, paint)
+        paint.style = Paint.Style.FILL
+        semi.textSize = 13.5f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
+        semi.color = alpha(Color.WHITE, a)
+        c.drawText("تخطي", skip.centerX(), skip.centerY() + 5, semi)
     }
 
     private fun ripple(c: Canvas, r: RectF, now: Long) {
@@ -427,7 +453,7 @@ class IntroView(context: Context) : View(context) {
         if (born == 0L || now - born < 1700) return true
         touched = now; invalidate()
         val x = e.x / d; val y = e.y / d
-        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 134
+        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 92
         when (e.action) {
             MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < h * .6f) finger = PointF(x, y) }
             MotionEvent.ACTION_MOVE -> if (finger != null) finger = PointF(x, y)
@@ -437,11 +463,11 @@ class IntroView(context: Context) : View(context) {
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
                 if (done) return true
-                if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
+                if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
+                else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
-                    if (y > controls + 66) { if (x < w / 2) { if (i < pages.size - 1) setDone(true) } else go(i - 1) }
-                    else if (i == pages.size - 1) setDone(true) else go(i + 1)
+                    if (i == pages.size - 1) setDone(true) else go(i + 1)
                 } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }
