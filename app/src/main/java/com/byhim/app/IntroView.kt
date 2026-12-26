@@ -405,33 +405,22 @@ class IntroView(context: Context) : View(context) {
         if (i < pages.size - 1) glass(c, ease((age - 2.05f) / .7f))
     }
 
-    private var small: Bitmap? = null
+    private val frost = Glass()
     private val skip = RectF()
-    private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** Frosted capsule: what is behind it is drawn small, shrunk again, then stretched. */
     private fun glass(c: Canvas, a: Float) {
         val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 12
         skip.set(20f, top, 92f, top + 34)
         if (a <= 0f) return
-        val big = small ?: Bitmap.createBitmap(36, 17, Bitmap.Config.ARGB_8888).also { small = it }
-        val mini = Canvas(big)
-        mini.scale(.5f, .5f); mini.translate(-skip.left, -skip.top)
-        image.alpha = 255
-        mini.drawBitmap(backs[i], null, screen, image)
-        point.color = Color.WHITE; point.strokeWidth = 3f
-        for (p in dots) mini.drawPoint(p.x, p.y, point)
-        val tiny = Bitmap.createScaledBitmap(big, 9, 5, true)
-        frost.shader = BitmapShader(tiny, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply { setScale(skip.width() / 9, skip.height() / 5); postTranslate(skip.left, skip.top) })
+        frost.draw(c, skip, a) { m ->
+            val cross = smooth((now - changed) / 600f)
+            image.alpha = 255
+            if (cross < 1 && old != i) m.drawBitmap(backs[old], null, screen, image)
+            image.alpha = ((if (old != i) cross else 1f) * 255).toInt()
+            m.drawBitmap(backs[i], null, screen, image)
+            point.strokeWidth = 3f; point.color = alpha(Color.WHITE, .9f)
+            for (p in dots) m.drawPoint(p.x, p.y, point)
         }
-        frost.alpha = (a * 255).toInt()
-        c.drawRoundRect(skip, 17f, 17f, frost)
-        paint.shader = null; paint.color = alpha(Color.WHITE, .14f * a)
-        c.drawRoundRect(skip, 17f, 17f, paint)
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = .8f; paint.color = alpha(Color.WHITE, .35f * a)
-        c.drawRoundRect(skip, 17f, 17f, paint)
-        paint.style = Paint.Style.FILL
         semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)
         c.drawText("تخطي", skip.centerX(), skip.centerY() + 4.5f, semi)

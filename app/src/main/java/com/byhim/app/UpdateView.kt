@@ -18,43 +18,27 @@ class UpdateView(context: Context) : SceneView(context) {
         set(v) { field = v; invalidate() }
     var fromVersion = ""
     var toVersion = ""
-        set(v) { field = v; word = v }
     var changelog = ""
 
     private val primary = RectF()
     private val secondary = RectF()
     private var pressed: RectF? = null
-    private var leaveAt = -1f
+    private var wavep = 0f
+    private var leaving = false
     private var after: (() -> Unit)? = null
-    private var gone = false
+    private var before = 0f
 
-    /** Plays the exit animation, then opens the installer. */
-    fun leave(then: () -> Unit) {
-        leaveAt = time; after = then; gone = false; invalidate()
-    }
+    /** The wave covers the screen, then the installer opens. */
+    fun leave(then: () -> Unit) { after = then; leaving = true; invalidate() }
 
-    /** Back from the installer without updating. */
-    fun arrive() {
-        if (!gone) return
-        gone = false; leaveAt = -1f; swirl = 0f; scatter(); invalidate()
-    }
+    /** Back without installing: the wave goes back down. */
+    fun arrive() { if (after == null) { leaving = false; invalidate() } }
 
-    override fun onDraw(c: Canvas) {
-        tick()
+    private fun content(c: Canvas) {
         val busy = state == State.DOWNLOADING || state == State.VERIFYING
-        val out = if (leaveAt < 0f) 0f else ((time - leaveAt) / .9f).coerceIn(0f, 1f)
-        swirl = ease(out)
-        c.save(); c.scale(d, d)
-        scene(c)
-        halo(c, if (state == State.DOWNLOADING) progress else if (leaveAt >= 0f) out else .15f, 1f)
-        val base = h - bottomInset - 28
-        primary.set(24f, base - 52, w - 24, base)
-        val items = changelog.split('\n', '|').filter { it.isNotBlank() }.take(3)
-        val top = primary.top - 40 - items.size * 54
-        val enter = ease((time - .3f) / .7f) * (1 - out)
-        panel(c, "تحديث", "جديد", "الإصدار $toVersion جاهز ليك", top - 14, enter)
-        if (leaveAt < 0f) cards(c, items, top, time - .5f)
-        val note = if (leaveAt >= 0f) "هنرجعلك حالًا…" else when (state) {
+        val items = changelog.split('\n', '|').filter { it.isNotBlank() }.take(3).joinToString("\n") { "• $it" }
+        page(c, toVersion, "تحديث جديد", items, time / 1.8f, primary.top - 46)
+        val note = when (state) {
             State.PERMISSION -> "اسمح لـ BY HIM يثبّت التطبيقات وارجع هنا."
             State.READY -> "بياناتك هتفضل زي ما هي."
             State.DOWNLOADING, State.FAILED -> detail
@@ -70,22 +54,51 @@ class UpdateView(context: Context) : SceneView(context) {
             State.VERIFYING -> "بنتأكد من الملف…"
         }
         pill(c, primary, action, if (state == State.DOWNLOADING) progress else if (busy) 1f else .3f,
-            ease((time - .5f) / .7f) * (1 - out), pressed === primary && !busy)
+            ease((time - .6f) / .8f), pressed === primary && !busy)
+    }
+
+    private fun scene(c: Canvas) {
+        content(c)
+        wave(c, wavep, null)
+        if (leaving) label(c, "بنفتح المثبّت…", w / 2, h / 2, 16f, 600, alpha(Color.WHITE, (wavep / covered - .8f) * 5))
+    }
+
+    override fun onDraw(c: Canvas) {
+        val old = time
+        tick()
+        val step = (time - old) / 3.6f
+        wavep = if (leaving) min(covered, wavep + step) else max(0f, wavep - step)
+        val base = h - bottomInset - 28
+        primary.set(24f, base - 52, w - 24, base)
         secondary.setEmpty()
-        if (state != State.VERIFYING && leaveAt < 0f) {
-            val y = max(topInset, 28f) + 12
-            secondary.set(20f, y, 92f, y + 34)
-            glass(c, secondary, if (state == State.DOWNLOADING) "إلغاء" else "لاحقًا")
-        }
+        c.save(); c.scale(d, d)
+        val t = (time / 1.5f).coerceIn(0f, 1f)
+        val open = t * t * t * (t * (t * 6 - 15) + 10)
+        val cx = w / 2; val cy = h * .62f; val radius = open * hypot(w, h)
+        c.save()
+        if (open < 1f) c.clipPath(Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) })
+        scene(c)
         c.restore()
-        if (out >= 1f) after?.let { after = null; gone = true; post(it) }
+        if (open < 1f) {
+            paint.style = Paint.Style.STROKE
+            for (k in 0..2) {
+                paint.strokeWidth = 6f - k * 1.8f
+                paint.color = alpha(accent, (1f - open) * (1f - k * .25f))
+                c.drawCircle(cx, cy, radius + k * 22, paint)
+            }
+            paint.style = Paint.Style.FILL
+        }
+        if (open == 1f && state != State.VERIFYING && !leaving && wavep == 0f)
+            chip(c, secondary, if (state == State.DOWNLOADING) "إلغاء" else "لاحقًا") { scene(it) }
+        c.restore()
+        if (leaving && wavep >= covered) after?.let { after = null; post(it) }
         postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x / d; val y = e.y / d
         val hit = when {
-            primary.contains(x, y) && state != State.DOWNLOADING && state != State.VERIFYING -> primary
+            !leaving && primary.contains(x, y) && state != State.DOWNLOADING && state != State.VERIFYING -> primary
             secondary.contains(x, y) -> secondary
             else -> null
         }
