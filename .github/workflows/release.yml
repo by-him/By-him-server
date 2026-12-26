@@ -150,8 +150,9 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            release-assets/ByHim-v${{ github.ref_name }}.apk
+            release-assets/ByHim-v${{ env.VERSION_CODE }}.apk
             release-assets/update.json
             release-assets/SHA256SUMS
 

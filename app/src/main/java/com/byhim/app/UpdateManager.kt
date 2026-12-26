@@ -1,7 +1,6 @@
 package com.byhim.app
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
@@ -12,8 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ViewGroup
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import org.json.JSONObject
@@ -27,22 +24,27 @@ import java.util.concurrent.Executors
 /** Checks public GitHub Releases and installs updates through Android's package installer. */
 class UpdateManager(private val activity: Activity) {
     companion object {
-        // This endpoint must be publicly reachable. Private GitHub Releases cannot be fetched
-        // by an unauthenticated installed app; never embed a GitHub token in the APK.
-        private const val UPDATE_JSON_URL =
-            "https://by-him.vercel.app/app/update.json"
+        // Both must be public. The highest versionCode wins, so either one can publish an update.
+        private val UPDATE_URLS = listOf(
+            "https://by-him.vercel.app/app/update.json",
+            "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
+        )
         private const val PREFS = "byhim_update_state"
-        private const val PREF_LAST_PROMPTED = "last_prompted_version"
+        private const val PREF_DOWNLOAD = "download_id"
     }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var downloadId: Long = -1L
-    private var progressDialog: AlertDialog? = null
-    private var progressBar: ProgressBar? = null
-    private var progressText: TextView? = null
-    private var pendingApk: File? = null
-    private var cancelled = false
+    private val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    private val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val apk = File(File(activity.cacheDir, "updates"), "byhim-update.apk")
+    private var downloadId = -1L
+    private var view: UpdateView? = null
+    private var release: ReleaseInfo? = null
+    private var poll: Runnable? = null
+
+    /** Called when the update screen opens or closes. */
+    var onVisibility: (Boolean) -> Unit = {}
 
     data class ReleaseInfo(
         val versionCode: Int,
@@ -54,37 +56,40 @@ class UpdateManager(private val activity: Activity) {
 
     fun checkForUpdate() {
         executor.execute {
-            try {
-                val connection = (URL(UPDATE_JSON_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 12000
-                    readTimeout = 12000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                val jsonText = try {
-                    if (connection.responseCode !in 200..299) throw IllegalStateException("HTTP ${connection.responseCode}")
-                    connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                } finally { connection.disconnect() }
-                val json = JSONObject(jsonText)
-                val release = ReleaseInfo(
-                    versionCode = json.getInt("versionCode"),
-                    versionName = json.getString("versionName"),
-                    changelog = json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
-                    apkUrl = json.getString("apkUrl"),
-                    sha256 = json.getString("sha256").lowercase()
-                )
-                require(release.apkUrl.startsWith("https://")) { "رابط APK غير آمن" }
-                require(release.sha256.matches(Regex("[a-f0-9]{64}"))) { "بصمة SHA-256 غير صحيحة" }
-                val installed = currentVersionCode()
-                if (release.versionCode > installed) {
-                    main.post { showUpdateDialog(release) }
-                }
-            } catch (e: Exception) {
-                // Update checks are non-blocking; do not interrupt normal app startup.
-                android.util.Log.w("BYHIM_UPDATE", "Update check failed: ${e.message}")
+            val found = UPDATE_URLS.mapNotNull { fetch(it) }.maxByOrNull { it.versionCode } ?: return@execute
+            if (found.versionCode <= currentVersionCode()) {
+                apk.delete()
+                return@execute
             }
+            val ready = apk.exists() && runCatching { sha256(Uri.fromFile(apk)) }.getOrNull() == found.sha256
+            main.post { show(found, ready) }
         }
+    }
+
+    private fun fetch(url: String): ReleaseInfo? = try {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 12000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        val json = try {
+            check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally { connection.disconnect() }
+        ReleaseInfo(
+            json.getInt("versionCode"),
+            json.getString("versionName"),
+            json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
+            json.getString("apkUrl"),
+            json.getString("sha256").lowercase()
+        ).also {
+            require(it.apkUrl.startsWith("https://"))
+            require(it.sha256.matches(Regex("[a-f0-9]{64}")))
+        }
+    } catch (e: Exception) {
+        android.util.Log.w("BYHIM_UPDATE", "Update check failed: $url ${e.message}")
+        null
     }
 
     private fun currentVersionCode(): Int = try {
@@ -96,167 +101,158 @@ class UpdateManager(private val activity: Activity) {
         if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
     } catch (_: Exception) { 0 }
 
-    private fun showUpdateDialog(release: ReleaseInfo) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getInt(PREF_LAST_PROMPTED, -1) == release.versionCode) return
-        AlertDialog.Builder(activity)
-            .setTitle("تحديث جديد متاح")
-            .setMessage("BY HIM ${release.versionName}\n\n${release.changelog}\n\nهل تريد تنزيل التحديث الآن؟")
-            .setPositiveButton("تنزيل") { _, _ ->
-                prefs.edit().putInt(PREF_LAST_PROMPTED, release.versionCode).apply()
-                startDownload(release)
+    private fun show(found: ReleaseInfo, ready: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed || view != null) return
+        release = found
+        val screen = UpdateView(activity).apply {
+            fromVersion = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull().orEmpty()
+            toVersion = found.versionName
+            changelog = found.changelog
+            if (ready) state = UpdateView.State.READY
+            onPrimary = {
+                when (state) {
+                    UpdateView.State.PERMISSION -> openPermission()
+                    UpdateView.State.READY -> install()
+                    else -> startDownload()
+                }
             }
-            .setNegativeButton("لاحقاً") { _, _ -> prefs.edit().putInt(PREF_LAST_PROMPTED, release.versionCode).apply() }
-            .show()
+            onSecondary = { if (state == UpdateView.State.DOWNLOADING) cancelDownload() else dismiss() }
+        }
+        view = screen
+        activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        onVisibility(true)
     }
 
-    private fun startDownload(release: ReleaseInfo) {
+    /** "Later": hide for now; the screen comes back on the next launch. */
+    private fun dismiss() {
+        view?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        view = null
+        onVisibility(false)
+    }
+
+    /** Returns true when the update screen handled the back button. */
+    fun onBack(): Boolean {
+        val screen = view ?: return false
+        if (screen.state != UpdateView.State.DOWNLOADING && screen.state != UpdateView.State.VERIFYING) dismiss()
+        return true
+    }
+
+    private fun startDownload() {
+        val target = release ?: return
         try {
-            val request = DownloadManager.Request(Uri.parse(release.apkUrl))
-                .setTitle("تحديث BY HIM ${release.versionName}")
-                .setDescription("جارٍ تنزيل تحديث التطبيق")
+            val old = prefs.getLong(PREF_DOWNLOAD, -1L)
+            if (old != -1L) manager.remove(old)
+            val request = DownloadManager.Request(Uri.parse(target.apkUrl))
+                .setTitle("تحديث BY HIM ${target.versionName}")
                 .setMimeType("application/vnd.android.package-archive")
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(false)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${release.versionName}.apk")
-            val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${target.versionName}.apk")
             downloadId = manager.enqueue(request)
-            cancelled = false
-            showProgressDialog()
-            pollDownload(manager, release)
+            prefs.edit().putLong(PREF_DOWNLOAD, downloadId).apply()
+            view?.apply { progress = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
+            poll = object : Runnable {
+                override fun run() { pollOnce(target, this) }
+            }.also { main.post(it) }
         } catch (e: Exception) {
-            Toast.makeText(activity, "تعذر بدء التنزيل: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            fail("تعذر بدء التنزيل")
         }
     }
 
-    private fun showProgressDialog() {
-        val container = android.widget.LinearLayout(activity).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(48, 28, 48, 12)
-        }
-        progressText = TextView(activity).apply { text = "جارٍ تجهيز التنزيل…" }
-        progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-            isIndeterminate = true
-            max = 100
-        }
-        container.addView(progressText)
-        container.addView(progressBar, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        progressDialog = AlertDialog.Builder(activity)
-            .setTitle("تحديث BY HIM")
-            .setView(container)
-            .setNegativeButton("إلغاء") { _, _ -> cancelled = true }
-            .setCancelable(false)
-            .show()
-    }
-
-    private fun pollDownload(manager: DownloadManager, release: ReleaseInfo) {
-        main.post(object : Runnable {
-            override fun run() {
-                if (cancelled) {
-                    manager.remove(downloadId)
-                    progressDialog?.dismiss()
-                    return
-                }
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                manager.query(query).use { cursor ->
-                    if (cursor == null || !cursor.moveToFirst()) {
-                        failDownload("لم يتم العثور على مهمة التنزيل")
-                        return
-                    }
-                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                    val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                    val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                    if (total > 0) {
-                        val percent = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                        progressBar?.isIndeterminate = false
-                        progressBar?.progress = percent
-                        progressText?.text = "تم تنزيل $percent%"
-                    }
-                    when (status) {
-                        DownloadManager.STATUS_SUCCESSFUL -> {
-                            val uri = manager.getUriForDownloadedFile(downloadId)
-                            if (uri == null) failDownload("تعذر فتح الملف بعد التنزيل")
-                            else verifyAndInstall(uri, release)
-                        }
-                        DownloadManager.STATUS_FAILED -> {
-                            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                            failDownload("فشل التنزيل (رمز $reason)")
-                        }
-                        else -> main.postDelayed(this, 500)
-                    }
-                }
+    private fun pollOnce(target: ReleaseInfo, again: Runnable) {
+        manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
+            if (cursor == null || !cursor.moveToFirst()) return fail("التنزيل اتوقف")
+            fun long(name: String) = cursor.getLong(cursor.getColumnIndexOrThrow(name))
+            val status = long(DownloadManager.COLUMN_STATUS).toInt()
+            val done = long(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val total = long(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            if (total > 0) view?.apply {
+                progress = (done.toFloat() / total).coerceIn(0f, 1f)
+                detail = "%.1f من %.1f ميجا".format(done / 1048576f, total / 1048576f)
             }
-        })
+            if (status == DownloadManager.STATUS_PAUSED) view?.detail = "مستنيين الإنترنت يرجع…"
+            when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> verify(target)
+                DownloadManager.STATUS_FAILED -> fail("التنزيل فشل (رمز ${long(DownloadManager.COLUMN_REASON)})")
+                else -> main.postDelayed(again, 400)
+            }
+        }
     }
 
-    private fun verifyAndInstall(downloadUri: Uri, release: ReleaseInfo) {
-        progressText?.text = "جارٍ التحقق من سلامة الملف…"
+    private fun cancelDownload() {
+        poll?.let { main.removeCallbacks(it) }
+        manager.remove(downloadId)
+        view?.state = UpdateView.State.AVAILABLE
+    }
+
+    private fun sha256(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        activity.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input)
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun verify(target: ReleaseInfo) {
+        view?.apply { detail = "ثواني وهيبقى جاهز"; state = UpdateView.State.VERIFYING }
         executor.execute {
             try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                activity.contentResolver.openInputStream(downloadUri).use { input ->
-                    requireNotNull(input) { "تعذر قراءة APK" }
-                    val buffer = ByteArray(16 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
-                }
-                val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                require(actual.equals(release.sha256, ignoreCase = true)) { "فشل التحقق من SHA-256" }
-                val output = File(activity.cacheDir, "updates").apply { mkdirs() }
-                val apk = File(output, "byhim-update.apk")
-                activity.contentResolver.openInputStream(downloadUri).use { input ->
-                    requireNotNull(input) { "تعذر إعادة قراءة APK" }
-                    FileOutputStream(apk).use { out -> input.copyTo(out) }
+                val uri = requireNotNull(manager.getUriForDownloadedFile(downloadId))
+                require(sha256(uri) == target.sha256)
+                apk.parentFile?.mkdirs()
+                activity.contentResolver.openInputStream(uri).use { input ->
+                    FileOutputStream(apk).use { out -> requireNotNull(input).copyTo(out) }
                 }
                 main.post {
-                    progressDialog?.dismiss()
-                    pendingApk = apk
-                    installApkIfAllowed()
+                    view?.state = UpdateView.State.READY
+                    install()
                 }
             } catch (e: Exception) {
-                main.post { failDownload("تعذر التحقق من التحديث: ${e.localizedMessage}") }
+                main.post { fail("الملف مش سليم، جرّب تنزّله تاني") }
             }
         }
     }
 
+    /** Continues the install after the user returns from the permission settings. */
     fun resumePendingInstall() {
-        if (pendingApk?.exists() == true) installApkIfAllowed()
+        if (view?.state == UpdateView.State.PERMISSION && activity.packageManager.canRequestPackageInstalls()) {
+            view?.state = UpdateView.State.READY
+            install()
+        }
     }
 
-    private fun installApkIfAllowed() {
-        val apk = pendingApk ?: return
-        if (!apk.exists()) return
-        if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(activity)
-                .setTitle("السماح بتثبيت التحديث")
-                .setMessage("اسمح لـ BY HIM بتثبيت التطبيقات من هذا المصدر، ثم ارجع إلى التطبيق لإكمال التحديث.")
-                .setPositiveButton("فتح الإعدادات") { _, _ ->
-                    activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
-                }
-                .setNegativeButton("إلغاء", null)
-                .show()
+    private fun openPermission() {
+        try {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+        } catch (e: Exception) {
+            Toast.makeText(activity, "افتح الإعدادات واسمح بالتثبيت من BY HIM", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun install() {
+        if (!apk.exists()) return fail("ملف التحديث مش موجود")
+        if (!activity.packageManager.canRequestPackageInstalls()) {
+            view?.state = UpdateView.State.PERMISSION
             return
         }
         try {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            activity.startActivity(intent)
-            pendingApk = null
+            })
         } catch (e: Exception) {
-            Toast.makeText(activity, "تعذر فتح مثبت Android: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+            fail("تعذر فتح مثبّت Android")
         }
     }
 
-    private fun failDownload(message: String) {
-        progressDialog?.dismiss()
-        if (!activity.isFinishing) Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    private fun fail(message: String) {
+        view?.apply { detail = message; state = UpdateView.State.FAILED }
     }
 }

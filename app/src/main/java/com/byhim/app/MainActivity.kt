@@ -24,11 +24,23 @@ class MainActivity : Activity() {
         setContentView(intro)
 
         updateManager = UpdateManager(this)
+        updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
 
         Handler(Looper.getMainLooper()).postDelayed({
             if (!isFinishing && !isDestroyed) {
                 updateManager.checkForUpdate()
             }
         }, 5000)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateManager.resumePendingInstall()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (updateManager.onBack() || intro.back()) return
+        @Suppress("DEPRECATION") super.onBackPressed()
     }
 }
