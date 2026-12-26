@@ -52,6 +52,9 @@ class UpdateManager(private val activity: Activity) {
     /** Called when the update screen opens or closes. */
     var onVisibility: (Boolean) -> Unit = {}
 
+    /** True while another full screen is on top; the update screen waits. */
+    var isBlocked: () -> Boolean = { false }
+
     data class ReleaseInfo(
         val versionCode: Int,
         val versionName: String,
@@ -171,7 +174,7 @@ class UpdateManager(private val activity: Activity) {
     } catch (_: Exception) { 0 }
 
     private fun show(found: ReleaseInfo, ready: Boolean) {
-        if (activity.isFinishing || activity.isDestroyed || view != null || found.versionCode == skippedVersion) return
+        if (activity.isFinishing || activity.isDestroyed || view != null || isBlocked() || found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
         val screen = UpdateView(activity)

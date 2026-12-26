@@ -119,8 +119,8 @@ jobs:
           done
 
           LATEST="$(curl -fsSL --max-time 20 https://by-him-download-94px.vercel.app/app/update.json | jq -r '.versionCode' || echo 0)"
-          if [[ "$LATEST" =~ ^[0-9]+$ ]] && (( VERSION_CODE < LATEST )); then
-            echo "::error::Version $VERSION_NAME ($VERSION_CODE) is older than the published one ($LATEST)."
+          if [[ "$LATEST" =~ ^[0-9]+$ ]] && (( VERSION_CODE <= LATEST )); then
+            echo "::error::Version $VERSION_NAME ($VERSION_CODE) is not newer than the published one ($LATEST)."
             exit 1
           fi
 

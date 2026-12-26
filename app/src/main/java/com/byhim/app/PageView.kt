@@ -28,7 +28,8 @@ open class PageView(context: Context) : View(context) {
     var toVersion = ""
         set(v) { if (field != v) { field = v; rebuild = true; invalidate() } }
     var changelog = ""
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; cachedNotes = null; invalidate() }
+    private var cachedNotes: Notes? = null
     protected var fromVersion = ""
     protected var done = false
 
@@ -43,6 +44,7 @@ open class PageView(context: Context) : View(context) {
     private var scrolled = 0f; private var maxScroll = 0f
     private var downX = 0f; private var downY = 0f; private var lastY = 0f
     private var held = false; private var finger: PointF? = null
+    private var lastFrame = 0L; private var step = 1f; private var damp = .86f; private var restless = false
     private var ty = 0f; private var zoom = 1f; private var canvasH = 0f
 
     // الرقم
@@ -151,12 +153,13 @@ open class PageView(context: Context) : View(context) {
     }
 
     private fun move(q: Drop, x: Float, y: Float, k: Float) {
-        q.vx = (q.vx + (x - q.x) * k) * .86f; q.vy = (q.vy + (y - q.y) * k) * .86f
+        q.vx = (q.vx + (x - q.x) * k * step) * damp; q.vy = (q.vy + (y - q.y) * k * step) * damp
         finger?.let {
             val dx = q.x - it.x; val dy = q.y - it.y; val r = max(1f, hypot(dx, dy))
-            if (r < 60) { val f = (60 - r) / 60 * 4.5f; q.vx += dx / r * f; q.vy += dy / r * f }
+            if (r < 60) { val f = (60 - r) / 60 * 4.5f * step; q.vx += dx / r * f; q.vy += dy / r * f }
         }
-        q.x += q.vx; q.y += q.vy
+        q.x += q.vx * step; q.y += q.vy * step
+        if (abs(q.vx) > .02f || abs(q.vy) > .02f || abs(x - q.x) > .1f || abs(y - q.y) > .1f) restless = true
     }
 
     private fun number(c: Canvas, age: Float) {
@@ -215,6 +218,9 @@ open class PageView(context: Context) : View(context) {
         val ch = h * if (small) .46f else .6f
         if (ch != canvasH) { canvasH = ch; rebuild = true }
         hits.clear()
+        val frame = now()
+        step = if (lastFrame == 0L) 1f else ((frame - lastFrame) / 16.67f).coerceIn(0f, 2f)
+        lastFrame = frame; damp = .86f.pow(step); restless = false
         c.save(); c.scale(d, d)
         if (done && !paged) { paged = true; openedAt = now() - 900 }
         val open = if (openedAt == 0L) -1f else since(openedAt)
@@ -231,7 +237,16 @@ open class PageView(context: Context) : View(context) {
             hits.clear()
         }
         c.restore()
-        postInvalidateOnAnimation()
+        if (animating()) postInvalidateOnAnimation() else lastFrame = 0L
+    }
+
+    /** False only when the next frame would look exactly like this one. */
+    private fun animating(): Boolean {
+        if (held || restless || rebuild || since(shakeAt) < .6f || since(sheetAt) < .6f) return true
+        if (state == UpdateView.State.DOWNLOADING) return true
+        if (!paged) return openedAt != 0L || since(born) < 1.5f || (blur == null && parent != null)
+        val revealAfter = if (done) 6.1f else 3f
+        return since(openedAt) < .9f + revealAfter + 2.5f + notes().items.size * .13f
     }
 
     private fun wipe(c: Canvas, t: Float) {
@@ -247,7 +262,9 @@ open class PageView(context: Context) : View(context) {
     private class Item(val tag: String, val title: String, val text: String, val image: String)
     private class Notes(val title: String, val intro: String, val image: String, val items: List<Item>)
 
-    private fun notes(): Notes {
+    private fun notes(): Notes = cachedNotes ?: parseNotes().also { cachedNotes = it }
+
+    private fun parseNotes(): Notes {
         if (changelog.startsWith("{")) runCatching {
             val j = org.json.JSONObject(changelog); val a = j.getJSONArray("items")
             return Notes(j.optString("title", "تحديث جديد"), j.optString("intro"), j.optString("image"), List(a.length()) {
@@ -506,6 +523,7 @@ open class PageView(context: Context) : View(context) {
         val x = e.x / d; val y = e.y / d
         val onNumber = paged && !sheet && y < ty + canvasH && since(openedAt) < if (done) 7f else 3.9f
         val local = PointF((x - w / 2) / zoom + w / 2, (y - ty - canvasH * .58f) / zoom + canvasH * .58f)
+        invalidate()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { held = true; downX = x; downY = y; lastY = y; if (onNumber) finger = local }
             MotionEvent.ACTION_MOVE -> {

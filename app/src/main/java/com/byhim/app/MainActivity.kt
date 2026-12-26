@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import com.google.firebase.messaging.FirebaseMessaging
 
@@ -32,7 +33,15 @@ class MainActivity : Activity() {
         updateManager = UpdateManager(this)
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
 
-        welcome = WelcomeView.showIfUpdated(this) { intro.visibility = View.VISIBLE; welcome = null }
+        val started = SystemClock.uptimeMillis()
+        updateManager.isBlocked = { welcome != null }
+        welcome = WelcomeView.showIfUpdated(this) {
+            intro.visibility = View.VISIBLE
+            welcome = null
+            // لو الفحص اتأجل بسبب شاشة الترحيب، نعمله أول ما تتقفل
+            val left = 5000 - (SystemClock.uptimeMillis() - started)
+            if (left <= 0) updateManager.checkForUpdate()
+        }
         if (welcome != null) intro.visibility = View.INVISIBLE
 
         Handler(Looper.getMainLooper()).postDelayed({
