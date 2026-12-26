@@ -26,7 +26,7 @@ class UpdateManager(private val activity: Activity) {
     companion object {
         // Both must be public. The highest versionCode wins, so either one can publish an update.
         private val UPDATE_URLS = listOf(
-            "https://by-him.vercel.app/app/update.json",
+            "https://by-him-download-94px.vercel.app/app/update.json",
             "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
         )
         private const val PREFS = "byhim_update_state"
