@@ -31,12 +31,14 @@ class UpdateManager(private val activity: Activity) {
             "https://by-him-download-94px.vercel.app/app/update.json",
             "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
         )
+        const val TEST_URL = "https://by-him-download-94px.vercel.app/app/test/update.json"
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
         private const val PREF_SHA = "download_sha"
         private const val CHECK_EVERY_MS = 60_000L
     }
 
+    private var forced = false
     private val executor = Executors.newSingleThreadExecutor()
     // Separate, so verifying a file never waits behind a slow update check.
     private val verifier = Executors.newSingleThreadExecutor()
@@ -60,11 +62,12 @@ class UpdateManager(private val activity: Activity) {
         val versionName: String,
         val changelog: String,
         val apkUrl: String,
-        val sha256: String
+        val sha256: String,
+        val minVersionCode: Int
     )
 
     /** Version the student postponed with "Later"; not shown again until the next launch. */
-    private var skippedVersion = 0
+    @Volatile private var skippedVersion = 0
 
     private var resumedBefore = false
     private var resumed = false
@@ -103,9 +106,11 @@ class UpdateManager(private val activity: Activity) {
 
             override fun onActivityDestroyed(a: Activity) {
                 if (a !== activity) return
-                main.removeCallbacks(watcher)
-                stopPolling()
+                main.removeCallbacksAndMessages(null)
+                poll = null
                 view = null
+                executor.shutdown()
+                verifier.shutdown() // a running verification is allowed to finish
                 activity.application.unregisterActivityLifecycleCallbacks(this)
             }
 
@@ -122,7 +127,9 @@ class UpdateManager(private val activity: Activity) {
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
-    private fun latest(): ReleaseInfo? = UPDATE_URLS.mapNotNull { fetch(it) }.maxByOrNull { it.versionCode }
+    private fun urls() = if (prefs.getBoolean("tester", false)) UPDATE_URLS + TEST_URL else UPDATE_URLS
+
+    private fun latest(): ReleaseInfo? = urls().mapNotNull { fetch(it) }.maxByOrNull { it.versionCode }
 
     fun checkForUpdate() {
         if (view != null) return
@@ -133,6 +140,7 @@ class UpdateManager(private val activity: Activity) {
                 forgetDownload() // the installed version no longer needs its downloaded file
                 return@execute
             }
+            if (found.versionCode == skippedVersion && currentVersionCode() >= found.minVersionCode) return@execute // postponed: do not hash the file again
             val ready = apk.exists() && runCatching { sha256(Uri.fromFile(apk)) }.getOrNull() == found.sha256
             main.post { show(found, ready) }
         }
@@ -154,7 +162,8 @@ class UpdateManager(private val activity: Activity) {
             json.getString("versionName"),
             if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
             json.getString("apkUrl"),
-            json.getString("sha256").lowercase()
+            json.getString("sha256").lowercase(),
+            json.optInt("minVersionCode")
         ).also {
             require(it.apkUrl.startsWith("https://"))
             require(it.sha256.matches(Regex("[a-f0-9]{64}")))
@@ -174,11 +183,14 @@ class UpdateManager(private val activity: Activity) {
     } catch (_: Exception) { 0 }
 
     private fun show(found: ReleaseInfo, ready: Boolean) {
-        if (activity.isFinishing || activity.isDestroyed || view != null || isBlocked() || found.versionCode == skippedVersion) return
+        if (activity.isFinishing || activity.isDestroyed || view != null || isBlocked()) return
+        forced = currentVersionCode() < found.minVersionCode
+        if (!forced && found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
         val screen = UpdateView(activity)
         screen.apply {
+            required = forced
             toVersion = found.versionName
             changelog = found.changelog
             if (ready) state = UpdateView.State.READY
@@ -209,6 +221,8 @@ class UpdateManager(private val activity: Activity) {
                 if (found == null) return@post fail("مفيش اتصال، اتأكد من الإنترنت")
                 if (found.versionCode <= currentVersionCode()) return@post dismiss()
                 release = found
+                forced = currentVersionCode() < found.minVersionCode
+                screen.required = forced
                 prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
                 screen.toVersion = found.versionName
                 screen.changelog = found.changelog
@@ -219,6 +233,7 @@ class UpdateManager(private val activity: Activity) {
 
     /** "Later": hide for now; the screen comes back on the next launch. */
     private fun dismiss() {
+        if (forced) return
         skippedVersion = release?.versionCode ?: 0
         view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
@@ -330,16 +345,18 @@ class UpdateManager(private val activity: Activity) {
         verifier.execute {
             try {
                 val uri = requireNotNull(manager.getUriForDownloadedFile(downloadId))
-                require(sha256(uri) == target.sha256)
                 apk.parentFile?.mkdirs()
                 activity.contentResolver.openInputStream(uri).use { input ->
                     FileOutputStream(apk).use { out -> requireNotNull(input).copyTo(out) }
                 }
+                // Verify our private copy: it is the exact file the installer receives.
+                require(sha256(Uri.fromFile(apk)) == target.sha256)
                 main.post {
                     view?.state = UpdateView.State.READY
                     install()
                 }
             } catch (e: Exception) {
+                apk.delete()
                 main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
             }
         }
@@ -364,6 +381,12 @@ class UpdateManager(private val activity: Activity) {
 
     private fun install() {
         if (!apk.exists()) return fail("ملف التحديث مش موجود")
+        // Only an update of this app may be installed, never a different package.
+        if (activity.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != activity.packageName) {
+            apk.delete()
+            forgetDownload()
+            return fail("الملف مش سليم، جرّب تنزّله تاني")
+        }
         if (!activity.packageManager.canRequestPackageInstalls()) {
             view?.state = UpdateView.State.PERMISSION
             return

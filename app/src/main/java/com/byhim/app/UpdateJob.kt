@@ -61,7 +61,7 @@ class UpdateJob : JobService() {
 
     private fun check() {
         // نفس مصادر الفحص اللي جوه التطبيق، وأعلى إصدار هو اللي يكسب
-        val json = UpdateManager.UPDATE_URLS
+        val json = (UpdateManager.UPDATE_URLS + listOfNotNull(UpdateManager.TEST_URL.takeIf { getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE).getBoolean("tester", false) }))
             .mapNotNull { url -> runCatching { read(url) }.getOrNull() }
             .maxByOrNull { it.optInt("versionCode") } ?: return
         val latest = json.getInt("versionCode")

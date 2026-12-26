@@ -13,12 +13,14 @@ import com.google.firebase.messaging.RemoteMessage
 class PushService : FirebaseMessagingService() {
     companion object {
         const val TOPIC = "all"
-        private const val CHANNEL = "news"
+        private val CHANNELS = mapOf("news" to "الإشعارات", "lectures" to "المحاضرات",
+            "exams" to "الامتحانات", "results" to "النتايج", "updates" to "التحديثات")
 
         fun createChannel(context: Context) {
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, "الإشعارات", NotificationManager.IMPORTANCE_HIGH)
-            )
+            val manager = context.getSystemService(NotificationManager::class.java)
+            CHANNELS.forEach { (id, name) ->
+                manager.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH))
+            }
         }
     }
 
@@ -31,14 +33,21 @@ class PushService : FirebaseMessagingService() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = Notification.Builder(this, CHANNEL)
+        val wanted = message.notification?.channelId ?: message.data["channel"]
+        val builder = Notification.Builder(this, wanted?.takeIf { it in CHANNELS } ?: "news")
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
+        val image = message.notification?.imageUrl?.toString() ?: message.data["image"]
+        if (image != null && image.startsWith("https://")) runCatching {
+            val link = java.net.URL(image).openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
+            val bitmap = link.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
+            if (bitmap != null) builder.setStyle(Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body))
+        }
+        val notification = builder.build()
         val tag = message.notification?.tag
         val id = if (tag != null) 0 else System.currentTimeMillis().toInt()
         getSystemService(NotificationManager::class.java).notify(tag, id, notification)

@@ -1,0 +1,47 @@
+name: Promote test release to everyone
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-release
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tested APK
+        env:
+          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:$SITE_TOKEN@github.com/by-him/by-him-download.git" site
+          cd site
+          CODE="$(jq -er .versionCode app/test/update.json)"
+          (( CODE > $(jq -er .versionCode app/update.json) ))
+          cp app/test/update.json app/update.json
+          cp "app/ByHim-v$CODE.apk" app/ByHim.apk
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          git add app && git commit -m "promote $CODE" && git push
+          gh release edit "v$CODE" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+      - name: Notify everyone
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          pip install -q google-auth requests
+          python3 - <<'PY'
+          import json, os
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import AuthorizedSession
+          info = json.loads(os.environ["FIREBASE_SA"])
+          creds = service_account.Credentials.from_service_account_info(
+              info, scopes=["https://www.googleapis.com/auth/firebase.messaging"])
+          r = AuthorizedSession(creds).post(
+              f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
+              json={"message": {"topic": "all",
+                  "notification": {"title": "تحديث جديد من BY HIM", "body": "دوس هنا عشان تحدّث"},
+                  "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
+          r.raise_for_status()
+          PY

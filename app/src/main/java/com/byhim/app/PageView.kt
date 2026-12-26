@@ -16,6 +16,8 @@ private class Drop(var x: Float, var y: Float) {
 
 /** Native port of the old update page. All units are dp, same numbers as the CSS. */
 open class PageView(context: Context) : View(context) {
+    var required = false
+        set(v) { field = v; invalidate() }
     var onPrimary: () -> Unit = {}
     var onSecondary: () -> Unit = {}
     var onOpened: () -> Unit = {}
@@ -424,7 +426,7 @@ open class PageView(context: Context) : View(context) {
         button(c, r, "يلا حدّث", 16f, 700, Color.WHITE, 0) {
             if (openedAt == 0L) { openedAt = now(); scrolled = 0f }
         }
-        button(c, RectF(24f, h - bot - 60, w - 24, h - bot - 18), "بعدين", 14f, 400, argb(0xB0FFFFFF), 0) { onSecondary() }
+        if (!required) button(c, RectF(24f, h - bot - 60, w - 24, h - bot - 18), "بعدين", 14f, 400, argb(0xB0FFFFFF), 0) { onSecondary() }
         c.restore()
     }
 
@@ -444,7 +446,7 @@ open class PageView(context: Context) : View(context) {
         } else if (u < 0) text(c, "بنجهّزلك الجديد…", 0f, h * .78f - 20, w, 15f, 400, argb(0xFFD6C8FF))
         else info(c, u, small)
         val busy = state == UpdateView.State.CHECKING || state == UpdateView.State.VERIFYING || state == UpdateView.State.INSTALLING
-        if (done || !busy) {
+        if (done || (!busy && (!required || state == UpdateView.State.DOWNLOADING))) {
             val label = if (done) "تخطي" else if (state == UpdateView.State.DOWNLOADING) "إلغاء" else "لاحقًا"
             val cw = font(13.5f, 700).measureText(label) + 40
             val r = RectF(20f, top0 + 14, 20 + cw, top0 + 50)

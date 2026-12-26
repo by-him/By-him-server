@@ -17,7 +17,7 @@ private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
         0xFF00B4CC.toInt(), 0xFFC2F6FF.toInt(), hex("d8fbff 22d3ee 0e7490 38bdd0 0e7c96 083344")),
-    Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك  ، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
+    Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
         0xFFFF3D7F.toInt(), 0xFFFFD0E0.toInt(), hex("ffd1e3 ff8a5c c81e63 ff5c93 c2255c 5b0a2e")),
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
         0xFFE8920C.toInt(), 0xFFFFF0C2.toInt(), hex("fff3c4 ffc93c d9870a f0a821 b86e08 4a2a04")),
@@ -75,9 +75,13 @@ class IntroView(context: Context) : View(context) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
         shapes = (0..4).map { shape(it) }
         backs = pages.mapIndexed { n, page -> back(page, n) }
+        buildTexts()
+    }
+
+    private fun buildTexts() {
         layouts = (0..4).map { n ->
             val color = pages[min(n, 3)].color
-            val body = if (n == 4) "بنجهّزلك الباقي، استنّانا قريب." else pages[n].desc
+            val body = if (n == 4) news else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
@@ -183,7 +187,7 @@ class IntroView(context: Context) : View(context) {
         prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); invalidate()
     }
 
-    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); invalidate() }
+    private fun setDone(value: Boolean) { if (value) loadStatus(); prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); invalidate() }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
@@ -285,6 +289,14 @@ class IntroView(context: Context) : View(context) {
         body(c, current, descTop, entry - .14f, dir, false)
 
         if (!done) controls(c, time, age, step, barY)
+        else if (built >= 0) {
+            paint.shader = null; paint.color = alpha(Color.WHITE, .14f)
+            c.drawRoundRect(24f, barY, w - 24, barY + 8, 4f, 4f, paint)
+            paint.color = pages[3].color
+            c.drawRoundRect(w - 24 - (w - 48) * built / 100f, barY, w - 24, barY + 8, 4f, 4f, paint)
+            semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.RIGHT; semi.color = Color.WHITE
+            c.drawText("خلصنا $built%", w - 24, barY - 10, semi)
+        }
         c.restore()
         if (!done && !held && age > 2.4f) {
             progress = min(1f, progress + step / 360f)
@@ -433,6 +445,33 @@ class IntroView(context: Context) : View(context) {
         c.restore()
     }
 
+    private fun toggleTester() {
+        val prefs = context.getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE)
+        val on = !prefs.getBoolean("tester", false)
+        prefs.edit().putBoolean("tester", on).apply()
+        val fcm = com.google.firebase.messaging.FirebaseMessaging.getInstance()
+        if (on) fcm.subscribeToTopic("testers") else fcm.unsubscribeFromTopic("testers")
+        android.widget.Toast.makeText(context, if (on) "وضع التجربة اتفتح" else "وضع التجربة اتقفل", android.widget.Toast.LENGTH_SHORT).show()
+        buzz()
+    }
+
+    // حالة البناء من الموقع
+    private var news = "بنجهّزلك الباقي، استنّانا قريب."
+    private var built = -1
+    private fun loadStatus() = Thread {
+        runCatching {
+            val link = java.net.URL("https://by-him-download-94px.vercel.app/app/status.json").openConnection()
+                .apply { connectTimeout = 12000; readTimeout = 12000; useCaches = false }
+            val j = org.json.JSONObject(link.getInputStream().bufferedReader().use { it.readText() })
+            post {
+                built = j.optInt("progress", -1).coerceAtMost(100)
+                j.optString("last").take(120).takeIf { it.isNotBlank() }?.let { news = "آخر حاجة خلصناها: $it" }
+                if (w > 0) buildTexts()
+                touched = now; invalidate()
+            }
+        }
+    }.start()
+
     private fun buzz() {
         val v = context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
         v.vibrate(android.os.VibrationEffect.createOneShot(12, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
@@ -451,6 +490,7 @@ class IntroView(context: Context) : View(context) {
                 held = false; finger = null
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
+                if (e.eventTime - downAt > 2500 && abs(dx) < 20 && abs(dy) < 20 && downX > w / 2 && abs(downY - (controls - 148)) < 34) { toggleTester(); return true }
                 if (done) return true
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)

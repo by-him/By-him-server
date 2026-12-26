@@ -21,6 +21,14 @@ on:
         description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، شكل، داخلي، إصلاح)"
         required: false
         type: string
+      channel:
+        description: "test: لموبايلات التجربة بس"
+        type: choice
+        options: [test, all]
+        default: test
+      min_version:
+        description: "أقل versionCode مسموح (سيبه فاضي لو التحديث اختياري)"
+        type: string
       intro:
         description: "كلام المقدمة في صفحة التحديث"
         required: false
@@ -118,9 +126,22 @@ jobs:
             fi
           done
 
-          LATEST="$(curl -fsSL --max-time 20 https://by-him-download-94px.vercel.app/app/update.json | jq -r '.versionCode' || echo 0)"
-          if [[ "$LATEST" =~ ^[0-9]+$ ]] && (( VERSION_CODE <= LATEST )); then
+          LATEST="$(curl -fsSL --max-time 20 https://by-him-download-94px.vercel.app/app/update.json | jq -er '.versionCode')" || {
+            echo "::error::Could not read the published version. Try again when the download site is up."
+            exit 1
+          }
+          if [[ ! "$LATEST" =~ ^[0-9]+$ ]]; then
+            echo "::error::Published versionCode is not a number: $LATEST"
+            exit 1
+          fi
+          if (( VERSION_CODE <= LATEST )); then
             echo "::error::Version $VERSION_NAME ($VERSION_CODE) is not newer than the published one ($LATEST)."
+            exit 1
+          fi
+
+          TEST="$(curl -fsSL --max-time 20 https://by-him-download-94px.vercel.app/app/test/update.json | jq -er '.versionCode' || echo 0)"
+          if (( VERSION_CODE <= TEST )); then
+            echo "::error::Version must be newer than the test one ($TEST)."
             exit 1
           fi
 
@@ -154,6 +175,7 @@ jobs:
           DETAILS: ${{ inputs.details }}
           INTRO: ${{ inputs.intro }}
           IMAGE: ${{ inputs.image }}
+          MIN_VERSION: ${{ inputs.min_version }}
         run: |
           set -euo pipefail
 
@@ -202,6 +224,7 @@ jobs:
           title = os.environ.get("TITLE", "").strip() or "تحديث BY HIM"
           data = {
               "versionCode": int(code),
+              "minVersionCode": min(int(os.environ.get("MIN_VERSION") or 0), int(code)),
               "versionName": name,
               "changelog": "\n".join([title] + [i["title"] for i in items]),
               "title": title,
@@ -220,6 +243,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_CODE }}
+          prerelease: ${{ inputs.channel == 'test' }}
           name: "v${{ env.VERSION_NAME }} - ${{ inputs.title || 'BY HIM' }}"
           body: ${{ inputs.details }}
           generate_release_notes: true
@@ -237,6 +261,7 @@ jobs:
         shell: bash
         env:
           SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+          CHANNEL: ${{ inputs.channel || 'all' }}
         run: |
           set -euo pipefail
           if [[ -z "$SITE_TOKEN" ]]; then
@@ -245,17 +270,20 @@ jobs:
           fi
           git clone "https://x-access-token:$SITE_TOKEN@github.com/by-him/by-him-download.git" "$RUNNER_TEMP/site"
           mkdir -p "$RUNNER_TEMP/site/app"
-          cp "release-assets/ByHim-v$VERSION_CODE.apk" "$RUNNER_TEMP/site/app/ByHim.apk"
+          DIR=app
+          if [[ "$CHANNEL" == test ]]; then DIR=app/test; else cp "release-assets/ByHim-v$VERSION_CODE.apk" "$RUNNER_TEMP/site/app/ByHim.apk"; fi
+          mkdir -p "$RUNNER_TEMP/site/$DIR"
           # A separate file per version, so an open update screen never gets a different APK.
           cp "release-assets/ByHim-v$VERSION_CODE.apk" "$RUNNER_TEMP/site/app/ByHim-v$VERSION_CODE.apk"
-          ls "$RUNNER_TEMP"/site/app/ByHim-v*.apk | sort -V | head -n -3 | xargs -r rm -f
+          KEEP="$(jq -r '.versionCode' "$RUNNER_TEMP/site/app/update.json" 2>/dev/null || echo 0)"
+          ls "$RUNNER_TEMP"/site/app/ByHim-v*.apk | sort -V | head -n -3 | { grep -v "ByHim-v$KEEP.apk" || true; } | xargs -r rm -f
           jq '.apkUrl = "https://by-him-download-94px.vercel.app/app/ByHim-v\(.versionCode).apk"' \
-            release-assets/update.json > "$RUNNER_TEMP/site/app/update.json"
+            release-assets/update.json > "$RUNNER_TEMP/site/$DIR/update.json"
           cd "$RUNNER_TEMP/site"
           # Publish only the pictures this update uses, never the whole release-images folder.
           rm -f app/Screenshot_*
           find "$GITHUB_WORKSPACE/release-assets" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -exec cp {} app/ \;
-          sed -i 's#https://github.com/by-him/By-him-server/releases/download/v[0-9]*/\([^"]*\.\(jpg\|jpeg\|png\|webp\)\)#https://by-him-download-94px.vercel.app/app/\1#gI' app/update.json
+          sed -i 's#https://github.com/by-him/By-him-server/releases/download/v[0-9]*/\([^"]*\.\(jpg\|jpeg\|png\|webp\)\)#https://by-him-download-94px.vercel.app/app/\1#gI' "$DIR/update.json"
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add -A app
@@ -266,6 +294,7 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           TITLE: ${{ inputs.title }}
+          TOPIC: ${{ inputs.channel == 'test' && 'testers' || 'all' }}
         run: |
           pip install -q google-auth requests
           python3 - <<'PY'
@@ -279,10 +308,10 @@ jobs:
           r = AuthorizedSession(creds).post(
               f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
               json={"message": {
-                  "topic": "all",
+                  "topic": os.environ["TOPIC"],
                   "notification": {"title": "تحديث جديد من BY HIM",
                                    "body": os.environ.get("TITLE") or "دوس هنا عشان تحدّث"},
-                  "android": {"priority": "HIGH", "notification": {"tag": "byhim-update"}}}})
+                  "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
           print(r.status_code, r.text)
           r.raise_for_status()
           PY
