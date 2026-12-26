@@ -92,7 +92,7 @@ class IntroView(context: Context) : View(context) {
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val k = min(bw * .74f, bh * .62f) / 100
-        c.translate(bw / 2f, bh * .5f); c.scale(k, k)
+        c.translate(bw / 2f, bh * .57f); c.scale(k, k)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val line = Paint(fill).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         val clear = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
@@ -165,68 +165,21 @@ class IntroView(context: Context) : View(context) {
             fill(RadialGradient(0f, 0f, 1f, intArrayOf(color, color, alpha(color, 0f)), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
                 .apply { setLocalMatrix(Matrix().apply { setScale(w * rx, h * ry); postTranslate(w * x, h * y) }) })
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(g[3], g[4], g[5], Color.BLACK), floatArrayOf(0f, .25f, .5f, .74f), Shader.TileMode.CLAMP))
-        oval(.5f, .26f, .9f, .27f, g[2], .3f)
+        oval(.5f, .29f, .9f, .27f, g[2], .3f)
         oval(.05f, .03f, .75f, .30f, g[1], 0f)
         oval(.95f, .10f, .70f, .28f, g[0], 0f)
-        decorate(c, n)
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
         fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
+        // أرضية نور تحت الرسمة
+        val fy = h * .575f
+        oval(.5f, .575f, .38f, .022f, alpha(page.tint, .35f), 0f)
+        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = 1f
+        for (k in 1..3) {
+            val rx = w * (.18f + k * .09f); val ry = rx * .13f
+            p.color = alpha(page.tint, .32f - k * .08f)
+            c.drawOval(w / 2 - rx, fy - ry, w / 2 + rx, fy + ry, p)
+        }
         return bmp
-    }
-
-    /** زينة كل صفحة، بتترسم مرة واحدة جوه الخلفية. */
-    private fun decorate(c: Canvas, n: Int) {
-        val random = Random(n + 7)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        fun spark(x: Float, y: Float, r: Float) = c.drawPath(Path().apply {
-            moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
-            quadTo(x, y, x - r, y); quadTo(x, y, x, y - r)
-        }, fill)
-        when (n) {
-            0 -> for (k in 0 until 9) { // موج
-                line.alpha = 70 - k * 6
-                val y = h * (.36f + k * .028f)
-                c.drawPath(Path().apply {
-                    moveTo(-20f, y)
-                    cubicTo(w * .25f, y - 60 + k * 5, w * .65f, y + 70 - k * 6, w + 20, y - 25)
-                }, line)
-            }
-            1 -> for (k in 1..6) { // حلقات حوالين الهدف
-                line.alpha = 80 - k * 11
-                c.drawCircle(w / 2, h * .3f, w * (.2f + k * .13f), line)
-                val a = k * 1.9f
-                fill.alpha = 170
-                c.drawCircle(w / 2 + cos(a) * w * (.2f + k * .13f), h * .3f + sin(a) * w * (.2f + k * .13f), 3f, fill)
-            }
-            2 -> { // نجوم متوصلة
-                val nodes = List(18) { PointF(random.nextFloat() * w, random.nextFloat() * h * .5f) }
-                line.alpha = 45
-                for (a in nodes) for (b in nodes)
-                    if (a.x < b.x && hypot(a.x - b.x, a.y - b.y) < w * .3f) c.drawLine(a.x, a.y, b.x, b.y, line)
-                fill.alpha = 190
-                nodes.forEachIndexed { k, p -> if (k % 4 == 0) spark(p.x, p.y, 9f) else c.drawCircle(p.x, p.y, 2f, fill) }
-            }
-            else -> for (k in 0 until 7) { // أشعة نور من فوق
-                fill.shader = LinearGradient(0f, 0f, 0f, h * .58f, 0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
-                val x = w * (k / 6f * 1.5f - .25f)
-                c.drawPath(Path().apply {
-                    moveTo(w * .5f, -h * .12f); lineTo(x, h * .6f); lineTo(x + w * .09f, h * .6f); close()
-                }, fill)
-                fill.shader = null
-            }
-        }
-        // نجوم صغيرة ودواير نور في كل الصفحات
-        fill.shader = null
-        repeat(70) {
-            fill.alpha = 40 + random.nextInt(130)
-            c.drawCircle(random.nextFloat() * w, random.nextFloat() * h * .55f, .5f + random.nextFloat(), fill)
-        }
-        repeat(5) {
-            val x = random.nextFloat() * w; val y = random.nextFloat() * h * .5f; val r = 14 + random.nextFloat() * 26
-            fill.alpha = 16; c.drawCircle(x, y, r, fill)
-            line.alpha = 30; c.drawCircle(x, y, r, line)
-        }
     }
 
     private fun scatter(force: Float) = dots.forEach {
