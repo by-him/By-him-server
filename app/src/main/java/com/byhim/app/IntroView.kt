@@ -17,13 +17,13 @@ private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 
 private val pages = listOf(
     Page("كل مذاكرتك", "في إيدك", "محاضرات وامتحانات ومتابعة في تطبيق واحد، من غير لف على الجروبات.",
-        0xFF2F7BFF.toInt(), 0xFFC7DBFF.toInt(), hex("dbe8ff 4f9dff 2a4cf0 3d82ff 1f4fd1 0a1650")),
+        0xFF1A73FF.toInt(), 0xFFBCD4FF.toInt(), hex("e4ecff 3f86ff 2457e6 5b93ff 2b63dc 10266b")),
     Page("اغلط هنا", "مش في الامتحان", "امتحن نفسك، واعرف غلطك وصلّحه قبل يوم الامتحان.",
-        0xFFFF5A45.toInt(), 0xFFFFE3B0.toInt(), hex("ffd08a ff9f43 f5365c ff8a3d e8453c 5c0f24")),
+        0xFFFF4A2E.toInt(), 0xFFFFE0A8.toInt(), hex("ffc86e ffa22e ff3b28 ffa53a ff5a2a 8a1f17")),
     Page("وقفت في حاجة؟", "JIN معاك", "اسأله في أي وقت، ويشرحلك خطوة بخطوة لحد ما تفهم.",
-        0xFF9455FF.toInt(), 0xFFE8CFFF.toInt(), hex("f5dcff c46bff 6d28d9 a866ff 6a2fd6 1e0b4d")),
+        0xFF8B4DFF.toInt(), 0xFFE2C6FF.toInt(), hex("f0d9ff b366ff 7c2ff0 b075ff 7c3aed 2e1270")),
     Page("شوف نفسك", "وإنت بتعلى", "كل مادة بنسبة تقدمها، فتعرف وصلت فين وتكمّل منين.",
-        0xFF12B886.toInt(), 0xFFC3FFE8.toInt(), hex("dcfff3 3ef0b0 08916f 35d9a5 0a8f6e 043b35")))
+        0xFF10A878.toInt(), 0xFFB6FFE0.toInt(), hex("d2fff0 34e0a1 0c9a70 3fe0aa 10a878 064d45")))
 
 private class Dot {
     var x = Random.nextFloat() * 400
@@ -37,13 +37,6 @@ private class Dot {
 class IntroView(context: Context) : View(context) {
     private var done = false
     private var burst = false
-    private var logoX = -1f
-
-    /** Slides the small logo between the side and the centre. */
-    private fun brandX(target: Float, dt: Long): Float {
-        logoX = if (logoX < 0) target else logoX + (target - logoX) * min(1f, dt / 120f)
-        return logoX
-    }
     private var ripX = 0f
     private var ripY = 0f
     private var ripAt = 0L
@@ -188,13 +181,35 @@ class IntroView(context: Context) : View(context) {
                     stroke(13f, cos(a) * 31, sin(a) * 31, cos(a) * 42, sin(a) * 42)
                 }
             }
-            else -> { // rising bars and arrow
-                for ((n, top) in listOf(22f, 6f, -8f).withIndex()) {
-                    val x = -40f + n * 31
-                    c.drawRoundRect(x, top, x + 20, 46f, 6f, 6f, fill)
+            else -> {
+                c.drawPath(Path().apply {
+                    moveTo(-27f, -42f)
+                    lineTo(27f, -42f)
+                    lineTo(25f, -20f)
+                    quadTo(21f, 8f, 0f, 12f)
+                    quadTo(-21f, 8f, -25f, -20f)
+                    close()
+                }, fill)
+                line.strokeWidth = 6.5f
+                for (q in listOf(1f, -1f)) {
+                    c.drawPath(Path().apply {
+                        moveTo(q * 26, -35f)
+                        cubicTo(q * 52, -38f, q * 46, -4f, q * 19, 0f)
+                    }, line)
                 }
-                stroke(8f, -42f, 0f, -14f, -22f, 4f, -14f, 34f, -40f)
-                poly(22f, -47f, 46f, -50f, 42f, -26f)
+                c.drawRect(-6f, 9f, 6f, 29f, fill)
+                poly(-17f, 28f, 17f, 28f, 23f, 44f, -23f, 44f)
+                cut(true)
+                c.drawPath(Path().apply {
+                    for (j in 0 until 10) {
+                        val a = j * PI.toFloat() / 5 - PI.toFloat() / 2
+                        val r = if (j % 2 == 1) 6f else 14f
+                        if (j == 0) moveTo(cos(a) * r, -20 + sin(a) * r)
+                        else lineTo(cos(a) * r, -20 + sin(a) * r)
+                    }
+                    close()
+                }, fill)
+                cut(false)
             }
         }
 
@@ -328,7 +343,6 @@ class IntroView(context: Context) : View(context) {
             logoWidth += text.measureText(ch.toString())
         }
 
-        val finalPage = i == pages.size - 1 || done
         val move = ((age - 2.1f) / 1.2f)
             .coerceIn(0f, 1f)
             .let { it * it * (3f - 2f * it) }
@@ -339,7 +353,7 @@ class IntroView(context: Context) : View(context) {
         val centerY = h / 2f - (metrics.ascent + metrics.descent) / 2f
 
         val x = startX +
-            (brandX(if (finalPage) (w - logoWidth / 3f) / 2f else w - 39f - logoWidth / 3f, dt) - startX) * move
+            ((w - logoWidth / 3f) / 2f - startX) * move
 
         val y = centerY + (brandY - centerY) * move
 
@@ -400,6 +414,7 @@ class IntroView(context: Context) : View(context) {
         if (ready) {
             val first = now - born < 6000 && old == i
             val since = if (first) age - 3.4f else (now - changed) / 1000f
+            val lineT = ease(since / if (first) .6f else .35f)
             fun part(k: Int) = ease(
                 (since - if (first) .2f + k * .17f else k * .07f) /
                     if (first) .65f else .4f
@@ -419,28 +434,10 @@ class IntroView(context: Context) : View(context) {
                 wa = text.measureText(title)
                 font(text, fit, 700)
                 wb = text.measureText(hero)
-                if (wa + wb + 8 <= w - (if (finalPage) 40 else 66) || fit <= 18f) break
+                if (wa + wb + 8 <= w - 40 || fit <= 18f) break
                 fit -= 1f
             }
-            val edgeR = if (finalPage) (w + wa + wb + 8) / 2 else w - 42
-
-            if (!finalPage) {
-                fun bar(top: Float, end: Float, a: Float) {
-                    if (end <= top) return
-                    paint.shader = LinearGradient(
-                        0f, top, 0f, end,
-                        intArrayOf(alpha(page.color, a * .3f), alpha(Color.WHITE, a), alpha(page.color, a * .3f)),
-                        null, Shader.TileMode.CLAMP
-                    )
-                    paint.setShadowLayer(6f, 0f, 0f, page.color)
-                    c.drawRoundRect(w - 27, top, w - 24, end, 2f, 2f, paint)
-                    paint.clearShadowLayer()
-                    paint.shader = null
-                }
-                val lineT = ease(since / if (first) .6f else .35f)
-                bar(brandY - 14, brandY + 3, move)
-                bar(titleY - size, titleY - size + (barY - titleY - 6) * lineT, lineT)
-            }
+            val edgeR = (w + wa + wb + 8) / 2
 
             text.textAlign = Paint.Align.RIGHT
             var t = part(0)
@@ -461,13 +458,13 @@ class IntroView(context: Context) : View(context) {
             font(text, 15f, 400)
             text.textAlign = Paint.Align.LEFT
             text.color = alpha(Color.WHITE, .7f * t)
-            val layout = StaticLayout.Builder.obtain(body, 0, body.length, text, (if (finalPage) w - 64 else w - 66).toInt().coerceAtLeast(1))
-                .setAlignment(if (finalPage) android.text.Layout.Alignment.ALIGN_CENTER else android.text.Layout.Alignment.ALIGN_NORMAL)
+            val layout = StaticLayout.Builder.obtain(body, 0, body.length, text, (w - 64).toInt().coerceAtLeast(1))
+                .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
                 .setTextDirection(TextDirectionHeuristics.RTL)
                 .setLineSpacing(0f, 1.35f)
                 .build()
             c.save()
-            c.translate(if (finalPage) 32f else 24f, descTop + (1 - t) * 12)
+            c.translate(32f, descTop + (1 - t) * 12)
             layout.draw(c)
             c.restore()
 
