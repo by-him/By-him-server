@@ -170,15 +170,6 @@ class IntroView(context: Context) : View(context) {
         oval(.95f, .10f, .70f, .28f, g[0], 0f)
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
         fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
-        // أرضية نور تحت الرسمة
-        val fy = h * .575f
-        oval(.5f, .575f, .38f, .022f, alpha(page.tint, .35f), 0f)
-        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = 1f
-        for (k in 1..3) {
-            val rx = w * (.18f + k * .09f); val ry = rx * .13f
-            p.color = alpha(page.tint, .32f - k * .08f)
-            c.drawOval(w / 2 - rx, fy - ry, w / 2 + rx, fy + ry, p)
-        }
         return bmp
     }
 
