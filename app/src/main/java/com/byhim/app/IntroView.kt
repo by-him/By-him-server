@@ -18,7 +18,7 @@ private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
         0xFF1A73FF.toInt(), 0xFFBCD4FF.toInt(), hex("e4ecff 3f86ff 2457e6 5b93ff 2b63dc 10266b")),
-    Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك على طول، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
+    Page("اعرف", "يور اس فين", "حل الامتحان وشوف نتيجتك على طول، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
         0xFFFF4A2E.toInt(), 0xFFFFE0A8.toInt(), hex("ffc86e ffa22e ff3b28 ffa53a ff5a2a 8a1f17")),
     Page("واقف في حتة؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
         0xFF8B4DFF.toInt(), 0xFFE2C6FF.toInt(), hex("f0d9ff b366ff 7c2ff0 b075ff 7c3aed 2e1270")),
