@@ -70,6 +70,11 @@ class UpdateManager(private val activity: Activity) {
     }
 
     init {
+        UpdateJob.schedule(activity)
+        // Ask for notifications after the intro has appeared.
+        if (Build.VERSION.SDK_INT >= 33) main.postDelayed({
+            if (!activity.isFinishing) activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
+        }, 7000)
         activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(a: Activity) {
                 if (a !== activity) return

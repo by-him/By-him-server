@@ -1,0 +1,85 @@
+package com.byhim.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Checks for a new version in the background and notifies the student once per version. */
+class UpdateJob : JobService() {
+    companion object {
+        private const val URL_JSON = "https://by-him-download-94px.vercel.app/app/update.json"
+        private const val JOB_ID = 41
+        private const val CHANNEL = "updates"
+
+        fun schedule(context: Context) {
+            val scheduler = context.getSystemService(JobScheduler::class.java)
+            if (scheduler.getPendingJob(JOB_ID) != null) return
+            val job = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(30 * 60 * 1000L)
+                .setPersisted(true)
+                .build()
+            scheduler.schedule(job)
+        }
+    }
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        Thread {
+            try {
+                check()
+            } catch (e: Exception) {
+                android.util.Log.w("BYHIM_UPDATE", "Background check failed: ${e.message}")
+            }
+            jobFinished(params, false)
+        }.start()
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters) = true
+
+    private fun check() {
+        val connection = URL(URL_JSON).openConnection() as HttpURLConnection
+        connection.connectTimeout = 12000
+        connection.readTimeout = 12000
+        connection.setRequestProperty("Cache-Control", "no-cache")
+        val json = try {
+            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+        val latest = json.getInt("versionCode")
+        @Suppress("DEPRECATION")
+        val current = packageManager.getPackageInfo(packageName, 0).versionCode
+        val prefs = getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE)
+        if (latest <= current || latest == prefs.getInt("notified", 0)) return
+
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "التحديثات", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val body = json.optString("changelog", "دوس هنا عشان تحدّث.")
+        val notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("تحديث جديد من BY HIM")
+            .setContentText(body.lineSequence().first())
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(JOB_ID, notification)
+        prefs.edit().putInt("notified", latest).apply()
+    }
+}
