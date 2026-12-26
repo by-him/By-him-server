@@ -33,6 +33,7 @@ abstract class SceneView(context: Context) : View(context) {
     protected var w = 0f
     protected var h = 0f
     protected var time = 0f
+    protected var swirl = 0f
     protected val bottomInset get() = (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d
     protected val topInset get() = (rootWindowInsets?.systemWindowInsetTop ?: 0) / d
     protected var word = ""
@@ -121,8 +122,12 @@ abstract class SceneView(context: Context) : View(context) {
         val from = low - (low - high) * lit
         dots.forEachIndexed { k, p ->
             val q = targets[k % targets.size]
-            p.vx = (p.vx + (q.x + sin(time / .7f + p.phase) * 1.3f - p.x) * .014f * step) * damp
-            p.vy = (p.vy + (q.y + cos(time / .8f + p.phase) * 1.3f - p.y) * .014f * step) * damp
+            val angle = p.phase + time * 5f
+            val radius = 12f + k % 90
+            val tx = q.x + (w / 2 + cos(angle) * radius - q.x) * swirl
+            val ty = q.y + (h * .31f + sin(angle) * radius - q.y) * swirl
+            p.vx = (p.vx + (tx + sin(time / .7f + p.phase) * 1.3f - p.x) * .014f * step) * damp
+            p.vy = (p.vy + (ty + cos(time / .8f + p.phase) * 1.3f - p.y) * .014f * step) * damp
             p.x += p.vx * step; p.y += p.vy * step
             point.strokeWidth = 1.4f + p.size * .65f
             val shine = .72f + .28f * sin(time * 2f + (k % 5) * 1.25f)
@@ -174,6 +179,52 @@ abstract class SceneView(context: Context) : View(context) {
         c.save(); c.clipRect(r.right - r.width() * fill.coerceIn(0f, 1f), r.top, r.right, r.bottom)
         paint.color = alpha(accent, .85f * a); c.drawRoundRect(r, round, round, paint); c.restore()
         label(c, s, r.centerX(), r.centerY() + 5, 15f, 600, alpha(Color.WHITE, a))
+    }
+
+    /** Two arcs turning around the number; sweep 0..1 closes the circle. */
+    protected fun halo(c: Canvas, sweep: Float, a: Float) {
+        val r = w * .44f; val x = w / 2; val y = h * .31f
+        paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeWidth = 1f; paint.color = alpha(Color.WHITE, .14f * a)
+        c.drawCircle(x, y, r, paint)
+        paint.strokeWidth = 3.5f; paint.color = alpha(soft, a)
+        val turn = time * 70f
+        for (k in 0..1) c.drawArc(x - r, y - r, x + r, y + r, turn + k * 180, 12f + 168f * sweep.coerceIn(0f, 1f), false, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    /** Shockwave and flash, t seconds after the change. */
+    protected fun burst(c: Canvas, t: Float) {
+        if (t < 0f || t > 1.2f) return
+        val y = h * .31f
+        paint.style = Paint.Style.STROKE
+        for (k in 0..2) {
+            val e = ease((t - k * .12f) / .9f)
+            if (e <= 0f) continue
+            paint.strokeWidth = 8f * (1 - e) + .5f; paint.color = alpha(soft, 1 - e)
+            c.drawCircle(w / 2, y, e * h * .7f, paint)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = alpha(Color.WHITE, .65f * (1 - t / .45f))
+        c.drawRect(0f, 0f, w, h, paint)
+    }
+
+    /** Feature cards that slide in one after another. */
+    protected fun cards(c: Canvas, items: List<String>, top: Float, since: Float) {
+        items.forEachIndexed { k, s ->
+            val a = ease((since - k * .16f) / .7f)
+            if (a <= 0f) return@forEachIndexed
+            val x = (1 - a) * w
+            val y = top + k * 54
+            paint.color = alpha(Color.WHITE, .09f * a)
+            c.drawRoundRect(24 - x, y, w - 24 - x, y + 46, 16f, 16f, paint)
+            paint.color = alpha(accent, a)
+            c.drawCircle(w - 47 - x, y + 23, 11f, paint)
+            label(c, "${k + 1}", w - 47 - x, y + 27, 12f, 700, alpha(Color.WHITE, a))
+            text.textSize = 14f
+            val line = TextUtils.ellipsize(s, text, w - 108, TextUtils.TruncateAt.END).toString()
+            label(c, line, w - 68 - x, y + 28, 14f, 600, alpha(Color.WHITE, a), Paint.Align.RIGHT)
+        }
     }
 
     /** Frosted capsule: redraws what is behind it very small, then stretches it, every frame. */

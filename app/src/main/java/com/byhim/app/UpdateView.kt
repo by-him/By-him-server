@@ -24,17 +24,37 @@ class UpdateView(context: Context) : SceneView(context) {
     private val primary = RectF()
     private val secondary = RectF()
     private var pressed: RectF? = null
+    private var leaveAt = -1f
+    private var after: (() -> Unit)? = null
+    private var gone = false
+
+    /** Plays the exit animation, then opens the installer. */
+    fun leave(then: () -> Unit) {
+        leaveAt = time; after = then; gone = false; invalidate()
+    }
+
+    /** Back from the installer without updating. */
+    fun arrive() {
+        if (!gone) return
+        gone = false; leaveAt = -1f; swirl = 0f; scatter(); invalidate()
+    }
 
     override fun onDraw(c: Canvas) {
         tick()
         val busy = state == State.DOWNLOADING || state == State.VERIFYING
+        val out = if (leaveAt < 0f) 0f else ((time - leaveAt) / .9f).coerceIn(0f, 1f)
+        swirl = ease(out)
         c.save(); c.scale(d, d)
-        scene(c, if (state == State.DOWNLOADING) progress else 1f)
+        scene(c)
+        halo(c, if (state == State.DOWNLOADING) progress else if (leaveAt >= 0f) out else .15f, 1f)
         val base = h - bottomInset - 28
         primary.set(24f, base - 52, w - 24, base)
-        val notes = changelog.split('\n', '|').filter { it.isNotBlank() }.joinToString("\n")
-        panel(c, "تحديث", "جديد", notes, primary.top - 44, ease((time - .3f) / .7f))
-        val note = when (state) {
+        val items = changelog.split('\n', '|').filter { it.isNotBlank() }.take(3)
+        val top = primary.top - 40 - items.size * 54
+        val enter = ease((time - .3f) / .7f) * (1 - out)
+        panel(c, "تحديث", "جديد", "الإصدار $toVersion جاهز ليك", top - 14, enter)
+        if (leaveAt < 0f) cards(c, items, top, time - .5f)
+        val note = if (leaveAt >= 0f) "هنرجعلك حالًا…" else when (state) {
             State.PERMISSION -> "اسمح لـ BY HIM يثبّت التطبيقات وارجع هنا."
             State.READY -> "بياناتك هتفضل زي ما هي."
             State.DOWNLOADING, State.FAILED -> detail
@@ -50,14 +70,16 @@ class UpdateView(context: Context) : SceneView(context) {
             State.VERIFYING -> "بنتأكد من الملف…"
         }
         pill(c, primary, action, if (state == State.DOWNLOADING) progress else if (busy) 1f else .3f,
-            ease((time - .5f) / .7f), pressed === primary && !busy)
+            ease((time - .5f) / .7f) * (1 - out), pressed === primary && !busy)
         secondary.setEmpty()
-        if (state != State.VERIFYING) {
-            secondary.set(20f, topInset + 14, 104f, topInset + 52)
+        if (state != State.VERIFYING && leaveAt < 0f) {
+            val y = max(topInset, 28f) + 12
+            secondary.set(20f, y, 92f, y + 34)
             glass(c, secondary, if (state == State.DOWNLOADING) "إلغاء" else "لاحقًا")
         }
         c.restore()
-        if (busy || time < 6f) postInvalidateOnAnimation()
+        if (out >= 1f) after?.let { after = null; gone = true; post(it) }
+        postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

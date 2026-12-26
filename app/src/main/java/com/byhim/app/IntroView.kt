@@ -407,32 +407,34 @@ class IntroView(context: Context) : View(context) {
 
     private var small: Bitmap? = null
     private val skip = RectF()
+    private val frost = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** Frosted capsule: redraws what is behind it very small, then stretches it, every frame. */
+    /** Frosted capsule: what is behind it is drawn small, shrunk again, then stretched. */
     private fun glass(c: Canvas, a: Float) {
-        val top = (rootWindowInsets?.systemWindowInsetTop ?: 0) / d + 14
-        skip.set(20f, top, 104f, top + 38)
+        val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 12
+        skip.set(20f, top, 92f, top + 34)
         if (a <= 0f) return
-        val k = 1f / 7
-        val bmp = small ?: Bitmap.createBitmap(14, 7, Bitmap.Config.ARGB_8888).also { small = it }
-        val mini = Canvas(bmp)
-        mini.scale(k, k); mini.translate(-skip.left, -skip.top)
-        mini.drawBitmap(backs[i], null, screen, image.apply { alpha = 255 })
-        point.color = alpha(Color.WHITE, 1f); point.strokeWidth = 4f
+        val big = small ?: Bitmap.createBitmap(36, 17, Bitmap.Config.ARGB_8888).also { small = it }
+        val mini = Canvas(big)
+        mini.scale(.5f, .5f); mini.translate(-skip.left, -skip.top)
+        image.alpha = 255
+        mini.drawBitmap(backs[i], null, screen, image)
+        point.color = Color.WHITE; point.strokeWidth = 3f
         for (p in dots) mini.drawPoint(p.x, p.y, point)
-        c.save()
-        c.clipPath(Path().apply { addRoundRect(skip, 19f, 19f, Path.Direction.CW) })
-        image.alpha = (a * 255).toInt()
-        c.drawBitmap(bmp, null, RectF(skip.left, skip.top, skip.left + 14 / k, skip.top + 7 / k), image)
-        c.drawColor(alpha(Color.WHITE, .15f * a))
-        c.restore()
-        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
-        paint.color = alpha(Color.WHITE, .25f * a)
-        c.drawRoundRect(skip, 19f, 19f, paint)
+        val tiny = Bitmap.createScaledBitmap(big, 9, 5, true)
+        frost.shader = BitmapShader(tiny, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setScale(skip.width() / 9, skip.height() / 5); postTranslate(skip.left, skip.top) })
+        }
+        frost.alpha = (a * 255).toInt()
+        c.drawRoundRect(skip, 17f, 17f, frost)
+        paint.shader = null; paint.color = alpha(Color.WHITE, .14f * a)
+        c.drawRoundRect(skip, 17f, 17f, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = .8f; paint.color = alpha(Color.WHITE, .35f * a)
+        c.drawRoundRect(skip, 17f, 17f, paint)
         paint.style = Paint.Style.FILL
-        semi.textSize = 13.5f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
+        semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)
-        c.drawText("تخطي", skip.centerX(), skip.centerY() + 5, semi)
+        c.drawText("تخطي", skip.centerX(), skip.centerY() + 4.5f, semi)
     }
 
     private fun ripple(c: Canvas, r: RectF, now: Long) {

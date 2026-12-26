@@ -280,6 +280,7 @@ class UpdateManager(private val activity: Activity) {
 
     /** Continues the install after the user returns from the permission settings. */
     fun resumePendingInstall() {
+        view?.arrive()
         if (view?.state == UpdateView.State.PERMISSION && activity.packageManager.canRequestPackageInstalls()) {
             view?.state = UpdateView.State.READY
             install()
@@ -301,11 +302,18 @@ class UpdateManager(private val activity: Activity) {
             return
         }
         try {
+            val open = {
+                try {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
             activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
+                } catch (e: Exception) {
+                    fail("تعذر فتح مثبّت Android")
+                }
+            }
+            view?.leave(open) ?: open()
         } catch (e: Exception) {
             fail("تعذر فتح مثبّت Android")
         }
