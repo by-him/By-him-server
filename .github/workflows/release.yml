@@ -252,6 +252,8 @@ jobs:
           jq '.apkUrl = "https://by-him-download-94px.vercel.app/app/ByHim-v\(.versionCode).apk"' \
             release-assets/update.json > "$RUNNER_TEMP/site/app/update.json"
           cd "$RUNNER_TEMP/site"
+          cp "$GITHUB_WORKSPACE"/release-images/* app/
+          sed -i 's#https://github.com/by-him/By-him-server/releases/download/v[0-9]*/\([^"]*\.\(jpg\|jpeg\|png\|webp\)\)#https://by-him-download-94px.vercel.app/app/\1#gI' app/update.json
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add -A app
