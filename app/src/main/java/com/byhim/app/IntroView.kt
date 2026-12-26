@@ -419,7 +419,7 @@ class IntroView(context: Context) : View(context) {
                 wa = text.measureText(title)
                 font(text, fit, 700)
                 wb = text.measureText(hero)
-                if (wa + wb + 8 <= w - if (finalPage) 40 else 66 || fit <= 18f) break
+                if (wa + wb + 8 <= w - (if (finalPage) 40 else 66) || fit <= 18f) break
                 fit -= 1f
             }
             val edgeR = if (finalPage) (w + wa + wb + 8) / 2 else w - 42
