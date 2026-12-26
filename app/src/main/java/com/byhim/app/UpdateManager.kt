@@ -102,7 +102,6 @@ class UpdateManager(private val activity: Activity) {
                 if (a !== activity) return
                 main.removeCallbacks(watcher)
                 stopPolling()
-                view?.destroy()
                 view = null
                 activity.application.unregisterActivityLifecycleCallbacks(this)
             }
@@ -175,12 +174,7 @@ class UpdateManager(private val activity: Activity) {
         if (activity.isFinishing || activity.isDestroyed || view != null || found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
-        val screen = try {
-            UpdateView(activity)
-        } catch (e: Exception) {
-            android.util.Log.w("BYHIM_UPDATE", "No WebView: ${e.message}")
-            return
-        }
+        val screen = UpdateView(activity)
         screen.apply {
             toVersion = found.versionName
             changelog = found.changelog
@@ -196,7 +190,6 @@ class UpdateManager(private val activity: Activity) {
                 }
             }
             onSecondary = { if (state == UpdateView.State.DOWNLOADING) cancelDownload() else dismiss() }
-            onGone = { if (view === screen) dismiss() }
         }
         view = screen
         activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -224,7 +217,7 @@ class UpdateManager(private val activity: Activity) {
     /** "Later": hide for now; the screen comes back on the next launch. */
     private fun dismiss() {
         skippedVersion = release?.versionCode ?: 0
-        view?.let { (it.parent as? ViewGroup)?.removeView(it); it.post { it.destroy() } }
+        view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
         onVisibility(false)
         askNotifications()

@@ -2,9 +2,7 @@ package com.byhim.app
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Color
 import android.view.ViewGroup
-import org.json.JSONObject
 import kotlin.math.max
 
 /** First launch after an update: the old number melts into the new one. */
@@ -38,14 +36,12 @@ class WelcomeView(
     private var closed = false
 
     init {
-        setBackgroundColor(Color.parseColor("#05081a"))
         onPrimary = { close() }
         onSecondary = { close() }
-        onGone = { close() }
-    }
-
-    override fun fill(data: JSONObject) {
-        data.put("mode", "done").put("from", from).put("to", to).put("changelog", notes).put("state", "READY")
+        done = true
+        fromVersion = from
+        toVersion = to
+        changelog = notes
     }
 
     fun close() {
@@ -53,6 +49,5 @@ class WelcomeView(
         closed = true
         (parent as? ViewGroup)?.removeView(this)
         onClose()
-        post { destroy() }
     }
 }
