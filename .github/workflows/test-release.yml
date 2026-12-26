@@ -1,0 +1,32 @@
+name: Native test release
+on:
+  push:
+    branches: [native]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
+          LATEST=$(curl -fsSL https://by-him-download-94px.vercel.app/app/update.json | jq -er .versionCode)
+          CODE=$((LATEST + 1))
+          bash ./gradlew --no-daemon assembleRelease -PreleaseVersionCode=$CODE -PreleaseVersionName=0.$CODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: app/build/outputs/apk/release/app-release.apk
