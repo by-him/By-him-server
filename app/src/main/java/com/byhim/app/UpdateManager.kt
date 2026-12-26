@@ -149,7 +149,7 @@ class UpdateManager(private val activity: Activity) {
         ReleaseInfo(
             json.getInt("versionCode"),
             json.getString("versionName"),
-            json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
+            if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
             json.getString("apkUrl"),
             json.getString("sha256").lowercase()
         ).also {

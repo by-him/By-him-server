@@ -18,7 +18,15 @@ on:
         required: true
         type: string
       details:
-        description: "وصف التحديث (افصل بين النقط بعلامة |)"
+        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، شكل، داخلي، إصلاح)"
+        required: false
+        type: string
+      intro:
+        description: "كلام المقدمة في صفحة التحديث"
+        required: false
+        type: string
+      image:
+        description: "صورة رئيسية من فولدر release-images (مثال: main.jpg)"
         required: false
         type: string
 
@@ -144,6 +152,8 @@ jobs:
         env:
           TITLE: ${{ inputs.title }}
           DETAILS: ${{ inputs.details }}
+          INTRO: ${{ inputs.intro }}
+          IMAGE: ${{ inputs.image }}
         run: |
           set -euo pipefail
 
@@ -165,16 +175,41 @@ jobs:
           sha256sum "release-assets/$APK_NAME" > release-assets/SHA256SUMS
 
           python3 - "$VERSION_CODE" "$VERSION_NAME" "$APK_NAME" "$SHA256" "$GITHUB_REPOSITORY" "v$VERSION_CODE" <<'PY'
-          import json, os, sys
+          import json, os, shutil, sys
 
           code, name, apk, sha, repo, tag = sys.argv[1:]
+          base = f"https://github.com/{repo}/releases/download/{tag}/"
 
+          def picture(n):
+              n = n.strip()
+              if not n or n.startswith("https://"):
+                  return n
+              if not os.path.isfile("release-images/" + n):
+                  sys.exit("::error::Image not found: release-images/" + n)
+              shutil.copy("release-images/" + n, "release-assets/" + n)
+              return base + n
+
+          items = []
+          for part in os.environ.get("DETAILS", "").split("|"):
+              f = [x.strip() for x in part.replace("؛", ";").split(";")]
+              if not any(f):
+                  continue
+              if len(f) == 1:
+                  f = ["", f[0]]
+              f += ["", ""]
+              items.append({"tag": f[0], "title": f[1], "text": f[2], "image": picture(f[3])})
+
+          title = os.environ.get("TITLE", "").strip() or "تحديث BY HIM"
           data = {
               "versionCode": int(code),
               "versionName": name,
-              "changelog": "\n".join(p.strip() for p in [os.environ.get("TITLE", ""), *os.environ.get("DETAILS", "").split("|")] if p.strip()) or "تحديث BY HIM: تحسينات وإصلاحات.",
-              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk}",
-              "sha256": sha
+              "changelog": "\n".join([title] + [i["title"] for i in items]),
+              "title": title,
+              "intro": os.environ.get("INTRO", "").strip(),
+              "image": picture(os.environ.get("IMAGE", "")),
+              "items": items or [{"tag": "إصلاح", "title": "تحسينات وإصلاحات", "text": "", "image": ""}],
+              "apkUrl": base + apk,
+              "sha256": sha,
           }
 
           with open("release-assets/update.json", "w", encoding="utf-8") as f:
@@ -189,10 +224,7 @@ jobs:
           body: ${{ inputs.details }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: |
-            release-assets/ByHim-v${{ env.VERSION_CODE }}.apk
-            release-assets/update.json
-            release-assets/SHA256SUMS
+          files: release-assets/*
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
