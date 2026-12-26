@@ -167,7 +167,7 @@ class IntroView(context: Context) : View(context) {
             }
             2 -> {
                 font(t, 54f, 700)
-                c.drawText("JIN", 0f, 21f, t)
+                c.drawText("ASS", 0f, 21f, t)
                 spark(36f, -38f, 17f)
                 spark(19f, -49f, 7f)
                 spark(-37f, 38f, 11f)
