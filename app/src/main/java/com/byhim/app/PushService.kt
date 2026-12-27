@@ -50,10 +50,8 @@ class PushService : FirebaseMessagingService() {
             .setContentIntent(open)
             .setAutoCancel(true)
         val image = message.notification?.imageUrl?.toString() ?: message.data["image"]
-        if (image != null && image.startsWith("https://")) runCatching {
-            val link = java.net.URL(image).openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
-            val bitmap = link.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
-            if (bitmap != null) builder.setStyle(Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body))
+        if (image != null && image.startsWith("https://")) Images.load(image, 5000)?.let {
+            builder.setStyle(Notification.BigPictureStyle().bigPicture(it).setSummaryText(body))
         }
         val notification = builder.build()
         val tag = message.notification?.tag

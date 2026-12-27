@@ -21,6 +21,10 @@ jobs:
           # Equal is allowed, so a run that stopped halfway can be run again.
           CURRENT="$(jq -er .versionCode app/update.json)"
           (( CODE >= CURRENT ))
+          # A finished promotion must not notify everyone a second time.
+          if (( CODE == CURRENT )) && [[ "$(gh release view "v$CODE" --repo "$GITHUB_REPOSITORY" --json isPrerelease -q .isPrerelease)" == false ]]; then
+            echo "::error::Version $CODE is already promoted"; exit 1
+          fi
           cp app/test/update.json app/update.json
           cp "app/ByHim-v$CODE.apk" app/ByHim.apk
           git config user.name "${{ github.repository_owner }}"

@@ -54,7 +54,7 @@ class UpdateJob : JobService() {
         connection.readTimeout = 12000
         connection.setRequestProperty("Cache-Control", "no-cache")
         return try {
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            UpdateManager.readJson(connection)
         } finally {
             connection.disconnect()
         }
@@ -63,7 +63,7 @@ class UpdateJob : JobService() {
     private fun check() {
         // نفس مصادر الفحص اللي جوه التطبيق، وأعلى إصدار هو اللي يكسب
         val json = UpdateManager.UPDATE_URLS
-            .mapNotNull { url -> runCatching { read(url) }.getOrNull() }
+            .mapNotNull { url -> runCatching { read(url).also { UpdateManager.parse(it) } }.getOrNull() }
             .maxByOrNull { it.optInt("versionCode") } ?: return
         val latest = json.getInt("versionCode")
         @Suppress("DEPRECATION")

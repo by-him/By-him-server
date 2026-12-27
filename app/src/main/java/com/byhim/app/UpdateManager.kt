@@ -40,6 +40,24 @@ class UpdateManager(private val activity: Activity) {
         /** Set while the app is open: an update push checks at once. */
         @Volatile var onUpdatePush: (() -> Unit)? = null
         private const val PREF_FORCED = "forced_release"
+        private const val MAX_METADATA_BYTES = 256 * 1024
+
+        fun readJson(connection: HttpURLConnection): JSONObject {
+            val bytes = connection.inputStream.use { Downloads.readAtMost(it, MAX_METADATA_BYTES) }
+            return JSONObject(String(bytes, Charsets.UTF_8))
+        }
+
+        /** Throws on anything invalid; used by the screen and by the background job. */
+        fun parse(json: JSONObject): ReleaseInfo {
+            val code = UpdateLogic.wholeNumber(json.opt("versionCode"))
+            val min = if (json.has("minVersionCode")) UpdateLogic.wholeNumber(json.opt("minVersionCode")) else 0
+            val name = json.getString("versionName")
+            val url = json.getString("apkUrl")
+            val sha = json.getString("sha256")
+            require(UpdateLogic.isValid(code, name, url, sha, min)) { "invalid update metadata" }
+            val notes = if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات.")
+            return ReleaseInfo(code!!, name, notes, url, sha.lowercase(), min!!)
+        }
     }
 
     private var forced = false
@@ -265,17 +283,7 @@ class UpdateManager(private val activity: Activity) {
                 old.info
             } else {
                 check(code in 200..299) { "HTTP $code" }
-                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                ReleaseInfo(
-                    json.getInt("versionCode"),
-                    json.getString("versionName"),
-                    if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
-                    json.getString("apkUrl"),
-                    json.getString("sha256").lowercase(),
-                    json.optInt("minVersionCode")
-                ).also {
-                    require(it.apkUrl.startsWith("https://"))
-                    require(it.sha256.matches(Regex("[a-f0-9]{64}")))
+                parse(readJson(connection)).also {
                     cache[url] = Cached(connection.getHeaderField("ETag"), it, android.os.SystemClock.elapsedRealtime())
                 }
             }
@@ -414,7 +422,14 @@ class UpdateManager(private val activity: Activity) {
             }
             view?.apply { fraction = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
             poll = object : Runnable {
-                override fun run() { pollOnce(target, this, mirror) }
+                override fun run() {
+                    try {
+                        pollOnce(target, this, mirror)
+                    } catch (e: Exception) {
+                        android.util.Log.w("BYHIM_UPDATE", "Download poll failed: ${e.message}")
+                        fail("التنزيل اتوقف")
+                    }
+                }
             }.also { main.post(it) }
         } catch (e: Exception) {
             fail("تعذر بدء التنزيل")
@@ -518,7 +533,11 @@ class UpdateManager(private val activity: Activity) {
     private fun install() {
         if (!apk.exists()) return fail("ملف التحديث مش موجود")
         // Only an update of this app may be installed, never a different package.
-        if (activity.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != activity.packageName) {
+        val archive = activity.packageManager.getPackageArchiveInfo(apk.path, 0)
+        @Suppress("DEPRECATION")
+        val archiveCode = archive?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode }
+        if (archive?.packageName != activity.packageName || archiveCode != release?.versionCode ||
+            (archiveCode ?: 0) <= currentVersionCode()) {
             apk.delete()
             forgetDownload()
             return fail("الملف مش سليم، جرّب تنزّله تاني")

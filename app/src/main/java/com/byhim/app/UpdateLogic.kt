@@ -3,4 +3,23 @@ package com.byhim.app
 /** Version rules with no Android in them, so they can be unit tested. */
 object UpdateLogic {
     fun isForced(current: Int, minVersionCode: Int) = current < minVersionCode
+
+    private val NAME = Regex("[0-9A-Za-z][0-9A-Za-z._-]{0,31}")
+    private val SHA = Regex("[0-9a-fA-F]{64}")
+
+    /** A JSON number that is a whole Int; strings, fractions and overflow are rejected. */
+    fun wholeNumber(value: Any?): Int? = when (value) {
+        is Int -> value
+        is Long -> value.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
+        else -> null
+    }
+
+    /** True only for metadata that is safe to act on. versionName ends up in a file name. */
+    fun isValid(versionCode: Int?, versionName: String, apkUrl: String, sha256: String, minVersionCode: Int?): Boolean {
+        if (versionCode == null || minVersionCode == null) return false
+        if (versionCode < 1 || minVersionCode !in 0..versionCode) return false
+        if (!NAME.matches(versionName) || !SHA.matches(sha256)) return false
+        val uri = runCatching { java.net.URI(apkUrl) }.getOrNull() ?: return false
+        return uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null
+    }
 }
