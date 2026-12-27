@@ -100,7 +100,7 @@ class IntroView(context: Context) : View(context) {
         layouts = (0..pages.size).map { n ->
             val color = pages[min(n, pages.size - 1)].color
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
-                else if (n == pages.size - 1 && update != null) "الإصدار $update جاهز. بالضغط على «حدّث دلوقتي» أنت موافق على الشروط والأحكام."
+                else if (n == pages.size - 1 && update != null) "الإصدار $update جاهز."
                 else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 13.5f

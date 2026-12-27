@@ -36,8 +36,8 @@ open class PageView(context: Context) : View(context) {
     private val faces = HashMap<Int, TextPaint>()
     private val hits = ArrayList<Pair<RectF, () -> Unit>>()
     private var w = 0f; private var h = 0f; private var top0 = 0f; private var bot = 0f
-    private var born = 0L; private var openedAt = 0L; private var sheetAt = 0L; private var shakeAt = 0L
-    private var paged = false; private var agreed = false; private var sheet = false
+    private var born = 0L; private var openedAt = 0L
+    private var paged = false
     private var scrolled = 0f; private var maxScroll = 0f
     private var downX = 0f; private var downY = 0f; private var lastY = 0f
     private var held = false; private var finger: PointF? = null
@@ -146,7 +146,7 @@ open class PageView(context: Context) : View(context) {
     }
 
     /** False only when the next frame would look exactly like this one. */
-    private fun animating() = paged || held || since(shakeAt) < .6f || since(sheetAt) < .6f || since(born) < 1.5f
+    private fun animating() = paged || held || since(born) < 1.5f
 
     private fun wipe(c: Canvas, t: Float) {
         listOf(0xFF08050FL, 0xFF3B1D8FL, 0xFF7C4DFFL).forEachIndexed { i, color ->
@@ -317,7 +317,7 @@ open class PageView(context: Context) : View(context) {
         val n = notes()
         val items = n.items.ifEmpty { listOf(Item("", n.title, n.intro, "")) }
         index = index.coerceIn(0, items.size - 1)
-        if (!held && !sheet && scrolled == 0f && items.size > 1 && since(slideAt) > 4.5f) go(index + 1)
+        if (!held && scrolled == 0f && items.size > 1 && since(slideAt) > 4.5f) go(index + 1)
         val item = items[index]
         val tag = OrbTag.of(item.tag)
         orbs.show(tag)
@@ -364,28 +364,10 @@ open class PageView(context: Context) : View(context) {
             box(c, r, 18f, argb(0x1FFFFFFF), argb(0x40FFFFFF))
             button(c, r, label, 13.5f, 700, Color.WHITE, 0) { onSecondary() }
         }
-        if (sheet || since(sheetAt) < .45f) terms(c)
     }
 
     private fun footer(c: Canvas) {
         val s = state
-        if (!done && s == UpdateView.State.AVAILABLE) {
-            val shake = since(shakeAt) / .45f
-            val dx = if (shake < 1f) -sin(shake * 2 * PI.toFloat()) * 10 else 0f
-            val y = h - 102 - bot - 30
-            val p = font(13f, 400)
-            val w1 = p.measureText("أوافق على"); val w2 = font(13f, 700).measureText("الشروط والأحكام")
-            var x = (w + 22 + 9 + w1 + 9 + w2) / 2 + dx
-            val check = RectF(x - 22, y + 4, x, y + 26)
-            box(c, check, 7f, if (agreed) argb(0xFF7C4DFF) else 0, argb(if (agreed) 0xFF7C4DFF else 0xFFC4B0FF))
-            if (agreed) text(c, "✓", check.left, check.top + 2, 22f, 13f, 700, Color.WHITE)
-            x -= 31
-            text(c, "أوافق على", x - w1, y + 4, w1 + 2, 13f, 400, argb(0xFFC3CCEE))
-            hits.add(RectF(x - w1, y - 6, check.right + 6, y + 36) to { agreed = !agreed })
-            x -= w1 + 9
-            font(13f, 700).apply { color = argb(0xFFC4B0FF); isUnderlineText = true; c.drawText("الشروط والأحكام", x - w2, y + 20, this) }
-            hits.add(RectF(x - w2 - 6, y - 6, x, y + 36) to { sheet = true; sheetAt = now() })
-        }
         val note = if (done) "" else if (s == UpdateView.State.PERMISSION) "اسمح لـ BY HIM يثبّت التطبيقات وارجع هنا."
             else if (s == UpdateView.State.DOWNLOADING || s == UpdateView.State.FAILED) detail else ""
         text(c, note, 24f, h - 100 - bot - 18, w - 48, 13f, 400, argb(0xFFC3CCEE))
@@ -402,61 +384,33 @@ open class PageView(context: Context) : View(context) {
             UpdateView.State.FAILED -> "جرّب تاني"
         }
         val r = RectF(24f, h - 92 - bot, w - 24, h - 34 - bot)
-        val locked = !done && s == UpdateView.State.AVAILABLE && !agreed
         val filled = if (!done && s == UpdateView.State.DOWNLOADING) fraction.coerceIn(0f, 1f) else 1f
-        val blue = argb(if (locked) 0xFF3D2F6B else 0xFF7C4DFF); val dim = argb(0x17FFFFFF)
+        val blue = argb(0xFF7C4DFF); val dim = argb(0x17FFFFFF)
         val bar = LinearGradient(r.right, 0f, r.left, 0f, intArrayOf(blue, blue, dim, dim), floatArrayOf(0f, filled, filled, 1f), Shader.TileMode.CLAMP)
         val busy = !done && (s == UpdateView.State.CHECKING || s == UpdateView.State.DOWNLOADING ||
             s == UpdateView.State.VERIFYING || s == UpdateView.State.INSTALLING)
-        button(c, r, label, 15f, 700, argb(if (locked) 0xB3FFFFFF else 0xFFFFFFFF), 0, bar,
-            if (busy) null else ({ if (locked) { shakeAt = now() } else { onPrimary() } }))
+        button(c, r, label, 15f, 700, Color.WHITE, 0, bar,
+            if (busy) null else ({ onPrimary() }))
     }
 
-    private fun terms(c: Canvas) {
-        val t = ease(since(sheetAt) / .45f)
-        val shown = if (sheet) t else 1 - t
-        hits.clear()
-        paint.color = argb(0xCC08050F, shown); c.drawRect(0f, 0f, w, h, paint)
-        val items = listOf("حسابك شخصي، وما ينفعش تشاركه مع حد.", "الغش في الامتحانات ممكن يلغي النتيجة.",
-            "المحاضرات والامتحانات للاستخدام الشخصي، وممنوع تسجيلها أو نشرها.",
-            "التزم بالاحترام في الشات، وممكن الحساب يتوقف عند المخالفة.",
-            "نزّل التطبيق من المصدر الرسمي لـ BY HIM بس.", "الشروط ممكن تتغير مع التحديثات الجديدة.")
-        val rows = items.mapIndexed { i, s -> layout("${i + 1}. $s", w - 44, 13.5f, 400, argb(0xFFD5DCFA), false, 1.55f) }
-        val height = 22 + 40 + rows.sumOf { it.height } + 14 + 52 + 18 + bot
-        val y = h - height * shown
-        box(c, RectF(0f, y, w, h + 32), 32f, argb(0xFF1C1232), argb(0x30FFFFFF))
-        var py = y + 22
-        text(c, "الشروط والأحكام", 22f, py, w - 44, 19f, 700, Color.WHITE, false); py += 40
-        rows.forEach { c.save(); c.translate(22f, py); it.draw(c); c.restore(); py += it.height }
-        hits.add(RectF(0f, 0f, w, y) to { sheet = false; sheetAt = now() })
-        button(c, RectF(22f, py + 14, w - 22, py + 66), "تمام، موافق", 15f, 700, Color.WHITE, argb(0xFF7C4DFF)) {
-            agreed = true; sheet = false; sheetAt = now()
-        }
-    }
-
-    /** Back button: closes the terms sheet first. */
-    fun closeSheet(): Boolean {
-        if (!sheet) return false
-        sheet = false; sheetAt = now(); invalidate()
-        return true
-    }
+    fun openNow() { if (openedAt == 0L) { index = 0; scrolled = 0f; openedAt = now(); invalidate() } }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x / d; val y = e.y / d
-        val onOrb = paged && !sheet && abs(y - orbY) < orbSize / 2
+        val onOrb = paged && abs(y - orbY) < orbSize / 2
         val local = PointF(x, y)
         invalidate()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { held = true; downX = x; downY = y; lastY = y; if (onOrb) finger = local }
             MotionEvent.ACTION_MOVE -> {
                 if (finger != null) finger = local
-                else if (!sheet) scrolled = (scrolled + lastY - y).coerceIn(0f, maxScroll)
+                else scrolled = (scrolled + lastY - y).coerceIn(0f, maxScroll)
                 lastY = y
             }
             MotionEvent.ACTION_UP -> {
                 held = false; finger = null
                 val dx = x - downX
-                if (paged && !sheet && abs(dx) > 50 && abs(dx) > abs(y - downY)) go(index + if (dx > 0) 1 else -1)
+                if (paged && abs(dx) > 50 && abs(dx) > abs(y - downY)) go(index + if (dx > 0) 1 else -1)
                 else if (hypot(dx, y - downY) < 12) hits.lastOrNull { it.first.contains(x, y) }?.second?.invoke()
             }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
