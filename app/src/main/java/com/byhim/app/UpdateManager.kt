@@ -167,7 +167,6 @@ class UpdateManager(private val activity: Activity) {
             override fun onActivityPaused(a: Activity) {
                 if (a !== activity) return
                 resumed = false
-                skippedVersion = 0 // ask again as soon as the student comes back
                 main.removeCallbacks(watcher)
             }
 
@@ -184,7 +183,10 @@ class UpdateManager(private val activity: Activity) {
 
             override fun onActivityCreated(a: Activity, state: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
-            override fun onActivityStopped(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {
+                // Ask again when the student really left the app, not after a permission dialog.
+                if (a === activity) skippedVersion = 0
+            }
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
         })
     }
@@ -192,6 +194,8 @@ class UpdateManager(private val activity: Activity) {
     /** Waits while the update screen is open; dismiss() asks again. */
     private fun askNotifications() {
         if (Build.VERSION.SDK_INT < 33 || (view != null && view?.state != UpdateView.State.AVAILABLE) || activity.isFinishing || activity.isDestroyed) return
+        if (activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
@@ -384,9 +388,14 @@ class UpdateManager(private val activity: Activity) {
     /** The update lives inside the intro page, so back behaves normally. */
     fun onBack(): Boolean {
         val screen = view ?: return false
-        if (screen.state == UpdateView.State.AVAILABLE || screen.state == UpdateView.State.READY || screen.state == UpdateView.State.FAILED) dismiss()
+        if (forced) return false // leaves the app; the screen is there again on return
+        if (screen.state == UpdateView.State.AVAILABLE || screen.state == UpdateView.State.READY ||
+            screen.state == UpdateView.State.FAILED || screen.state == UpdateView.State.PERMISSION) dismiss()
         return true
     }
+
+    /** True while the update screen covers the intro. */
+    val isShowing get() = view != null
 
     /** Status of a saved download, or null if Android no longer has it. */
     private fun downloadStatus(id: Long): Int? =

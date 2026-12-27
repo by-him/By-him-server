@@ -46,6 +46,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # Phones silently ignore an update whose name has spaces or Arabic characters.
+          if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,31}$ ]]; then
+            echo "::error::Version must be like 1.2 (English letters and digits, no spaces)"
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
           bash ./gradlew --no-daemon assembleRelease -PhimDev \

@@ -71,6 +71,7 @@ class MainActivity : Activity() {
         view.onSecondary = {
             (view.parent as? android.view.ViewGroup)?.removeView(view)
             welcome = null
+            updateManager.checkForUpdate() // it was blocked while this screen was open
         }
         welcome = view
         addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
@@ -91,7 +92,9 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         welcome?.let { it.onSecondary(); return }
-        if (updateManager.onBack() || intro.back()) return
+        if (updateManager.onBack()) return
+        // Do not page through the intro hidden behind a forced update.
+        if (!updateManager.isShowing && intro.back()) return
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 }
