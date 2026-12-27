@@ -20,7 +20,7 @@ class UpdateJob : JobService() {
     companion object {
         private const val JOB_ID = 41
         private const val CHANNEL = "updates"
-        private const val EVERY_MS = 30 * 60 * 1000L
+        private const val EVERY_MS = 6 * 60 * 60 * 1000L
 
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)

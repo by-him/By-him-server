@@ -43,7 +43,7 @@ class IntroView(context: Context) : View(context) {
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val point = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
 
-    private val dots = List(1800) { Dot(if (it % 3 == 0) 1 else 0, it % 4, Random.nextFloat() * 6.3f) }
+    private val dots = List(900) { Dot(if (it % 3 == 0) 1 else 0, it % 4, Random.nextFloat() * 6.3f) }
     // مجموعات ثابتة (لون × حجم × لمعة) علشان النقط تترسم بنداءات قليلة
     private val groups = dots.indices.groupBy { dots[it].color * 100 + dots[it].size * 10 + it % 5 }.values.map { it.toIntArray() }
     private val buffer = FloatArray(dots.size * 2)
@@ -332,9 +332,9 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun back(page: Page, n: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(w.toInt() * 2, h.toInt() * 2, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); val g = page.g
-        c.scale(2f, 2f)
+        c.scale(1f, 1f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         fun fill(s: Shader) { p.shader = s; c.drawRect(0f, 0f, w, h, p) }
         fun oval(x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float) =

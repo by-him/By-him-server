@@ -342,7 +342,8 @@ jobs:
             [[ "$LIVE" == "$WANT" ]] && break
             sleep 10
           done
-          pip install -q google-auth requests
+          git -C "$RUNNER_TEMP/site" remote remove origin
+          pip install -q google-auth==2.62.1 requests==2.34.2
           python3 - <<'PY'
           import json, os
           from google.oauth2 import service_account

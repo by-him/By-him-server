@@ -61,8 +61,10 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
         p.color = color; c.drawPath(path, p)
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        sensors.unregisterListener(this)
+        if (visibility != VISIBLE) return
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
     }
 
