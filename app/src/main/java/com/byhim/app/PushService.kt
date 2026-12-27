@@ -12,7 +12,7 @@ import com.google.firebase.messaging.RemoteMessage
 /** Android shows pushes by itself in the background; this shows them while the app is open. */
 class PushService : FirebaseMessagingService() {
     companion object {
-        const val TOPIC = "all"
+        val TOPIC = if (BuildConfig.HIM_DEV) "dev" else "all"
         private val CHANNELS = mapOf("news" to "الإشعارات", "lectures" to "المحاضرات",
             "exams" to "الامتحانات", "results" to "النتايج", "updates" to "التحديثات")
 
@@ -29,6 +29,7 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val title = message.notification?.title ?: message.data["title"] ?: "BY HIM"
         val body = message.notification?.body ?: message.data["body"] ?: return
+        if (message.notification?.tag == "byhim-update") UpdateManager.onUpdatePush?.invoke()
         createChannel(this)
         val open = PendingIntent.getActivity(
             this, 0,

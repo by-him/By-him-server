@@ -12,6 +12,9 @@ val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orElse("25").get().toInt()
 val releaseVersionName = providers.gradleProperty("releaseVersionName").orElse("0.25").get()
 
+// -PhimDev builds "HIM DEV": a separate app that installs next to the students' app.
+val himDev = providers.gradleProperty("himDev").isPresent
+
 android {
     namespace = "com.byhim.app"
     compileSdk = 34
@@ -22,7 +25,12 @@ android {
         targetSdk = 34
         versionCode = releaseVersionCode
         versionName = releaseVersionName
+        if (himDev) applicationIdSuffix = ".dev"
+        manifestPlaceholders["appLabel"] = if (himDev) "HIM DEV" else "BY HIM"
+        buildConfigField("boolean", "HIM_DEV", himDev.toString())
     }
+
+    buildFeatures { buildConfig = true }
 
     signingConfigs {
         if (!releaseStorePath.isNullOrBlank()) {
@@ -70,4 +78,5 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-crashlytics")
+    testImplementation("junit:junit:4.13.2")
 }

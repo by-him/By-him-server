@@ -433,16 +433,6 @@ class IntroView(context: Context) : View(context) {
         c.restore()
     }
 
-    private fun toggleTester() {
-        val prefs = context.getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE)
-        val on = !prefs.getBoolean("tester", false)
-        prefs.edit().putBoolean("tester", on).apply()
-        val fcm = com.google.firebase.messaging.FirebaseMessaging.getInstance()
-        if (on) fcm.subscribeToTopic("testers") else fcm.unsubscribeFromTopic("testers")
-        android.widget.Toast.makeText(context, if (on) "وضع التجربة اتفتح" else "وضع التجربة اتقفل", android.widget.Toast.LENGTH_SHORT).show()
-        buzz()
-    }
-
     private fun buzz() {
         val v = context.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator
         v.vibrate(android.os.VibrationEffect.createOneShot(12, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
@@ -461,7 +451,6 @@ class IntroView(context: Context) : View(context) {
                 held = false; finger = null
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
-                if (e.eventTime - downAt > 2500 && abs(dx) < 20 && abs(dy) < 20 && downX > w / 2 && abs(downY - (controls - 148)) < 34) { toggleTester(); return true }
                 if (done) return true
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)

@@ -23,13 +23,20 @@ jobs:
           cp "app/ByHim-v$CODE.apk" app/ByHim.apk
           git config user.name "${{ github.repository_owner }}"
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          git add app && git commit -m "promote $CODE" && git push
+          git add app && git commit -m "promote $CODE" && git pull --rebase && git push
           gh release edit "v$CODE" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
           echo "CODE=$CODE" >> "$GITHUB_ENV"
       - name: Notify everyone
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: |
+          # Notify only after the site serves the new version (waits up to about 5 minutes).
+          WANT="$CODE"
+          for i in $(seq 30); do
+            LIVE="$(curl -fsSL --max-time 10 -H 'Cache-Control: no-cache' "https://by-him-download-94px.vercel.app/app/update.json" | jq -r .versionCode || true)"
+            [[ "$LIVE" == "$WANT" ]] && break
+            sleep 10
+          done
           pip install -q google-auth requests
           python3 - <<'PY'
           import json, os

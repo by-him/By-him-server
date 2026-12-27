@@ -18,7 +18,9 @@
 1. ارفع محتويات مجلد `byhim` إلى جذر المستودع، مع الاحتفاظ بمجلد `.github/workflows`.
 2. تأكد أن الأسرار الأربعة موجودة في إعدادات المستودع.
 3. شغّل `BY HIM Android Release` من Actions → Run workflow، واكتب الإصدار برقمين بعد النقطة (`1.05`، `1.10`، `1.50`) ويكون أعلى من المنشور.
-4. أو ادفع Tag بنفس الصيغة مثل `v1.10`.
+4. أو ادفع Tag بنفس الصيغة مثل `v1.10`. الـ Tag بينشر على قناة التجربة بس، وبعدها شغّل `Promote test release to everyone`.
+
+لتجربة نسخة `test`: نزّلها يدويًا من `https://by-him-download-94px.vercel.app/app/ByHim-v<versionCode>.apk` وثبّتها، وبعدين اعمل Promote.
 5. `1.10` ينتج `versionCode=11000` و`versionName=1.10`.
 6. عند نجاحه ستجد APK و`update.json` و`SHA256SUMS` في GitHub Release.
 
@@ -38,3 +40,9 @@
 
 ## التحقق
 Workflow يتحقق من توقيع APK بواسطة `apksigner` ويحسب SHA-256 قبل نشره. لا تعتبر الإصدار ناجحًا إلا إذا اكتملت كل خطوات Actions وظهرت الملفات في Release. لم يتم تنفيذ بناء Android فعلي في بيئة إعداد هذه الحزمة.
+
+## HIM DEV (نسخة المطوّر)
+- تطبيق منفصل (`com.byhim.app.dev`) بيتثبت جنب BY HIM ومابيأثرش على الطلبة.
+- أول مرة: نزّل `https://by-him-download-94px.vercel.app/app/dev/HimDev.apk`.
+- أي push على branch `dev` (أو Run workflow على `HIM DEV`) بيطلع تحديث جديد ليه.
+- الرابط مش سري: أي حد يعرفه يقدر ينزّل النسخة.

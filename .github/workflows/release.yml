@@ -22,7 +22,7 @@ on:
         required: false
         type: string
       channel:
-        description: "test: لموبايلات التجربة بس"
+        description: "test: تنزّله يدوي وتجرّبه قبل الطلبة"
         type: choice
         options: [test, all]
         default: test
@@ -152,15 +152,16 @@ jobs:
           chmod 600 "$RUNNER_TEMP/byhim-release.p12"
 
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/byhim-release.p12" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
           openssl pkcs12 -in "$RUNNER_TEMP/byhim-release.p12" \
             -passin "env:KEYSTORE_PASSWORD" -noout >/dev/null
 
       - name: Build signed Release APK
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x gradlew
@@ -186,6 +187,15 @@ jobs:
             -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
 
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+
+          # Phones only accept an update signed with the same key as the published app.
+          curl -fsSL --max-time 120 https://by-him-download-94px.vercel.app/app/ByHim.apk -o "$RUNNER_TEMP/published.apk"
+          cert() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" | awk '/certificate SHA-256 digest/ && !n++ {print $NF}'; }
+          NEW="$(cert "$APK")"; OLD="$(cert "$RUNNER_TEMP/published.apk")"
+          if [[ -z "$NEW" || "$NEW" != "$OLD" ]]; then
+            echo "::error::Signing certificate differs from the published app"
+            exit 1
+          fi
 
           mkdir -p release-assets
 
@@ -243,7 +253,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_CODE }}
-          prerelease: ${{ inputs.channel == 'test' }}
+          prerelease: ${{ inputs.channel != 'all' }}
           name: "v${{ env.VERSION_NAME }} - ${{ inputs.title || 'BY HIM' }}"
           body: ${{ inputs.details }}
           generate_release_notes: true
@@ -261,7 +271,7 @@ jobs:
         shell: bash
         env:
           SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
-          CHANNEL: ${{ inputs.channel || 'all' }}
+          CHANNEL: ${{ inputs.channel || 'test' }}
         run: |
           set -euo pipefail
           if [[ -z "$SITE_TOKEN" ]]; then
@@ -288,15 +298,23 @@ jobs:
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add -A app
           git diff --cached --quiet || git commit -m "release $VERSION_NAME"
-          git push
+          git pull --rebase && git push
 
       - name: Send push notification
+        if: inputs.channel == 'all'
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           TITLE: ${{ inputs.title }}
-          NOTES: ${{ runner.temp }}/site/${{ inputs.channel == 'test' && 'app/test' || 'app' }}/update.json
-          TOPIC: ${{ inputs.channel == 'test' && 'testers' || 'all' }}
+          NOTES: ${{ runner.temp }}/site/app/update.json
+          TOPIC: all
         run: |
+          # Notify only after the site serves the new version (waits up to about 5 minutes).
+          WANT="$VERSION_CODE"
+          for i in $(seq 30); do
+            LIVE="$(curl -fsSL --max-time 10 -H 'Cache-Control: no-cache' "https://by-him-download-94px.vercel.app/app/update.json" | jq -r .versionCode || true)"
+            [[ "$LIVE" == "$WANT" ]] && break
+            sleep 10
+          done
           pip install -q google-auth requests
           python3 - <<'PY'
           import json, os

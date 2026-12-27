@@ -29,6 +29,9 @@ class MainActivity : Activity() {
         // إشعارات فورية لكل الطلاب
         PushService.createChannel(this)
         FirebaseMessaging.getInstance().subscribeToTopic(PushService.TOPIC)
+        // Test mode was removed: leave its topic on phones that had switched it on.
+        FirebaseMessaging.getInstance().unsubscribeFromTopic("testers")
+        getSharedPreferences("byhim_update_state", MODE_PRIVATE).edit().remove("tester").apply()
 
         updateManager = UpdateManager(this)
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }

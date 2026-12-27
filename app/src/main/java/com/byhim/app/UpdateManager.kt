@@ -27,18 +27,28 @@ import java.util.concurrent.Executors
 class UpdateManager(private val activity: Activity) {
     companion object {
         // Both must be public. The highest versionCode wins, so either one can publish an update.
-        val UPDATE_URLS = listOf(
-            "https://by-him-download-94px.vercel.app/app/update.json",
-            "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
+        val UPDATE_URLS = if (BuildConfig.HIM_DEV) listOf("https://by-him-download-94px.vercel.app/app/dev/update.json") else listOf(
+            // GitHub first: it is asked every 10 seconds. Vercel is the backup.
+            "https://github.com/by-him/By-him-server/releases/latest/download/update.json",
+            "https://by-him-download-94px.vercel.app/app/update.json"
         )
-        const val TEST_URL = "https://by-him-download-94px.vercel.app/app/test/update.json"
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
         private const val PREF_SHA = "download_sha"
-        private const val CHECK_EVERY_MS = 60_000L
+        private const val CHECK_EVERY_MS = 10_000L
+        private const val BACKUP_EVERY_MS = 15 * 60_000L
+
+        /** Set while the app is open: an update push checks at once. */
+        @Volatile var onUpdatePush: (() -> Unit)? = null
+        private const val PREF_FORCED = "forced_release"
     }
 
     private var forced = false
+    private val checking = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private class Cached(val etag: String?, val info: ReleaseInfo?, val at: Long)
+    /** Used on the executor thread only. */
+    private val cache = HashMap<String, Cached>()
     private val executor = Executors.newSingleThreadExecutor()
     // Separate, so verifying a file never waits behind a slow update check.
     private val verifier = Executors.newSingleThreadExecutor()
@@ -63,7 +73,9 @@ class UpdateManager(private val activity: Activity) {
         val changelog: String,
         val apkUrl: String,
         val sha256: String,
-        val minVersionCode: Int
+        val minVersionCode: Int,
+        /** Other links to the very same APK (same version and SHA-256). */
+        val mirrors: List<String> = emptyList()
     )
 
     /** Version the student postponed with "Later"; not shown again until the next launch. */
@@ -80,6 +92,14 @@ class UpdateManager(private val activity: Activity) {
     }
 
     init {
+        onUpdatePush = {
+            main.post {
+                if (!executor.isShutdown) {
+                    executor.execute { cache.clear() } // ask every link again
+                    checkForUpdate()
+                }
+            }
+        }
         // A notification problem must never stop the app from opening.
         try {
             UpdateJob.schedule(activity)
@@ -106,6 +126,7 @@ class UpdateManager(private val activity: Activity) {
 
             override fun onActivityDestroyed(a: Activity) {
                 if (a !== activity) return
+                onUpdatePush = null
                 main.removeCallbacksAndMessages(null)
                 poll = null
                 view = null
@@ -127,15 +148,47 @@ class UpdateManager(private val activity: Activity) {
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
-    private fun urls() = if (prefs.getBoolean("tester", false)) UPDATE_URLS + TEST_URL else UPDATE_URLS
+    private fun latest(): ReleaseInfo? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val all = UPDATE_URLS.mapIndexedNotNull { index, url ->
+            val old = cache[url]
+            // The first link is asked every time; the backup only every 15 minutes.
+            val wait = if (old?.info == null) 60_000L else BACKUP_EVERY_MS // a failed backup is retried sooner
+            if (index > 0 && old != null && now - old.at < wait) old.info else fetch(url)
+        }
+        val best = all.maxByOrNull { it.versionCode } ?: return null
+        val mirrors = all.filter { it.versionCode == best.versionCode && it.sha256 == best.sha256 }
+            .map { it.apkUrl }.filter { it != best.apkUrl }.distinct()
+        return best.copy(mirrors = mirrors)
+    }
 
-    private fun latest(): ReleaseInfo? = urls().mapNotNull { fetch(it) }.maxByOrNull { it.versionCode }
+    /** A forced update is remembered, so going offline does not skip it. */
+    private fun rememberForced(found: ReleaseInfo) {
+        if (!UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)) {
+            prefs.edit().remove(PREF_FORCED).apply()
+            return
+        }
+        val json = JSONObject().put("versionCode", found.versionCode).put("versionName", found.versionName)
+            .put("changelog", found.changelog).put("apkUrl", found.apkUrl).put("sha256", found.sha256)
+            .put("minVersionCode", found.minVersionCode)
+        prefs.edit().putString(PREF_FORCED, json.toString()).apply()
+    }
+
+    private fun savedForced(): ReleaseInfo? = runCatching {
+        val j = JSONObject(prefs.getString(PREF_FORCED, null)!!)
+        ReleaseInfo(j.getInt("versionCode"), j.getString("versionName"), j.getString("changelog"),
+            j.getString("apkUrl"), j.getString("sha256"), j.getInt("minVersionCode"))
+    }.getOrNull()?.takeIf { UpdateLogic.isForced(currentVersionCode(), it.minVersionCode) }
 
     fun checkForUpdate() {
-        if (view != null) return
+        if (view != null || !checking.compareAndSet(false, true)) return // one check at a time
         executor.execute {
-            val found = latest() ?: return@execute
+            try {
+            val online = latest()
+            val found = online ?: savedForced() ?: return@execute
+            if (online != null) rememberForced(online)
             if (found.versionCode <= currentVersionCode()) {
+                prefs.edit().remove(PREF_FORCED).apply()
                 apk.delete()
                 forgetDownload() // the installed version no longer needs its downloaded file
                 return@execute
@@ -143,33 +196,47 @@ class UpdateManager(private val activity: Activity) {
             if (found.versionCode == skippedVersion && currentVersionCode() >= found.minVersionCode) return@execute // postponed: do not hash the file again
             val ready = apk.exists() && runCatching { sha256(Uri.fromFile(apk)) }.getOrNull() == found.sha256
             main.post { show(found, ready) }
+            } finally {
+                checking.set(false)
+            }
         }
     }
 
     private fun fetch(url: String): ReleaseInfo? = try {
+        val old = cache[url]
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
+            // Unchanged file: the server answers 304 with no body.
+            if (old?.info != null && old.etag != null) setRequestProperty("If-None-Match", old.etag)
         }
-        val json = try {
-            check(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
-            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        try {
+            val code = connection.responseCode
+            if (code == 304 && old?.info != null) {
+                cache[url] = Cached(old.etag, old.info, android.os.SystemClock.elapsedRealtime())
+                old.info
+            } else {
+                check(code in 200..299) { "HTTP $code" }
+                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                ReleaseInfo(
+                    json.getInt("versionCode"),
+                    json.getString("versionName"),
+                    if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
+                    json.getString("apkUrl"),
+                    json.getString("sha256").lowercase(),
+                    json.optInt("minVersionCode")
+                ).also {
+                    require(it.apkUrl.startsWith("https://"))
+                    require(it.sha256.matches(Regex("[a-f0-9]{64}")))
+                    cache[url] = Cached(connection.getHeaderField("ETag"), it, android.os.SystemClock.elapsedRealtime())
+                }
+            }
         } finally { connection.disconnect() }
-        ReleaseInfo(
-            json.getInt("versionCode"),
-            json.getString("versionName"),
-            if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
-            json.getString("apkUrl"),
-            json.getString("sha256").lowercase(),
-            json.optInt("minVersionCode")
-        ).also {
-            require(it.apkUrl.startsWith("https://"))
-            require(it.sha256.matches(Regex("[a-f0-9]{64}")))
-        }
     } catch (e: Exception) {
         android.util.Log.w("BYHIM_UPDATE", "Update check failed: $url ${e.message}")
+        cache[url] = Cached(null, null, android.os.SystemClock.elapsedRealtime())
         null
     }
 
@@ -184,7 +251,7 @@ class UpdateManager(private val activity: Activity) {
 
     private fun show(found: ReleaseInfo, ready: Boolean) {
         if (activity.isFinishing || activity.isDestroyed || view != null || isBlocked()) return
-        forced = currentVersionCode() < found.minVersionCode
+        forced = UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)
         if (!forced && found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
@@ -219,7 +286,11 @@ class UpdateManager(private val activity: Activity) {
             main.post {
                 if (view !== screen) return@post
                 if (found == null) return@post fail("مفيش اتصال، اتأكد من الإنترنت")
-                if (found.versionCode <= currentVersionCode()) return@post dismiss()
+                rememberForced(found)
+                if (found.versionCode <= currentVersionCode()) {
+                    forced = false // the release was withdrawn: the screen must be able to close
+                    return@post dismiss()
+                }
                 release = found
                 forced = currentVersionCode() < found.minVersionCode
                 screen.required = forced
@@ -262,7 +333,7 @@ class UpdateManager(private val activity: Activity) {
         prefs.edit().remove(PREF_DOWNLOAD).remove(PREF_SHA).apply()
     }
 
-    private fun startDownload() {
+    private fun startDownload(mirror: Int = -1) {
         val target = release ?: return
         try {
             stopPolling()
@@ -273,7 +344,8 @@ class UpdateManager(private val activity: Activity) {
                 downloadId = old
             } else {
                 forgetDownload()
-                val request = DownloadManager.Request(Uri.parse(target.apkUrl))
+                val link = if (mirror < 0) target.apkUrl else target.mirrors[mirror]
+                val request = DownloadManager.Request(Uri.parse(link))
                     .setTitle("تحديث BY HIM ${target.versionName}")
                     .setMimeType("application/vnd.android.package-archive")
                     .setAllowedOverMetered(true)
@@ -284,7 +356,7 @@ class UpdateManager(private val activity: Activity) {
             }
             view?.apply { fraction = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
             poll = object : Runnable {
-                override fun run() { pollOnce(target, this) }
+                override fun run() { pollOnce(target, this, mirror) }
             }.also { main.post(it) }
         } catch (e: Exception) {
             fail("تعذر بدء التنزيل")
@@ -296,7 +368,7 @@ class UpdateManager(private val activity: Activity) {
         poll = null
     }
 
-    private fun pollOnce(target: ReleaseInfo, again: Runnable) {
+    private fun pollOnce(target: ReleaseInfo, again: Runnable, mirror: Int) {
         manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
             if (cursor == null || !cursor.moveToFirst()) return run { forgetDownload(); fail("التنزيل اتوقف") }
             fun long(name: String) = cursor.getLong(cursor.getColumnIndexOrThrow(name))
@@ -313,7 +385,8 @@ class UpdateManager(private val activity: Activity) {
                 DownloadManager.STATUS_FAILED -> {
                     val reason = long(DownloadManager.COLUMN_REASON)
                     forgetDownload()
-                    fail("التنزيل فشل (رمز $reason)")
+                    if (mirror + 1 < target.mirrors.size) startDownload(mirror + 1)
+                    else fail("التنزيل فشل (رمز $reason)")
                 }
                 else -> main.postDelayed(again, 400)
             }
@@ -357,7 +430,12 @@ class UpdateManager(private val activity: Activity) {
                 }
             } catch (e: Exception) {
                 apk.delete()
-                main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
+                if (e is java.io.IOException && activity.cacheDir.usableSpace < 50L * 1024 * 1024) {
+                    // Keep the finished download: after freeing space, retry does not download again.
+                    main.post { fail("مفيش مساحة كفاية على الموبايل") }
+                } else {
+                    main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
+                }
             }
         }
     }

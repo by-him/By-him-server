@@ -61,7 +61,7 @@ class UpdateJob : JobService() {
 
     private fun check() {
         // نفس مصادر الفحص اللي جوه التطبيق، وأعلى إصدار هو اللي يكسب
-        val json = (UpdateManager.UPDATE_URLS + listOfNotNull(UpdateManager.TEST_URL.takeIf { getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE).getBoolean("tester", false) }))
+        val json = UpdateManager.UPDATE_URLS
             .mapNotNull { url -> runCatching { read(url) }.getOrNull() }
             .maxByOrNull { it.optInt("versionCode") } ?: return
         val latest = json.getInt("versionCode")
@@ -72,6 +72,13 @@ class UpdateJob : JobService() {
 
         val manager = getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
+        val title = "BY HIM ${json.optString("versionName")} جاهز"
+        // The push for this version is still on screen: do not alert a second time.
+        if (manager.activeNotifications.any { it.tag == "byhim-update" &&
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title }) {
+            prefs.edit().putInt("notified", latest).apply()
+            return
+        }
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "التحديثات", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
@@ -81,7 +88,7 @@ class UpdateJob : JobService() {
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setColor(0xFF9F67FF.toInt())
-            .setContentTitle("BY HIM ${json.optString("versionName")} جاهز")
+            .setContentTitle(title)
             .setContentText(body.lineSequence().first())
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
