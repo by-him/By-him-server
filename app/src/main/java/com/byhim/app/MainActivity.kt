@@ -14,7 +14,7 @@ class MainActivity : Activity() {
 
     private lateinit var intro: IntroView
     private lateinit var updateManager: UpdateManager
-    private var welcome: WelcomeView? = null
+    private var welcome: UpdateView? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -37,24 +37,43 @@ class MainActivity : Activity() {
         updateManager = UpdateManager(this)
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
 
-        updateManager.onAvailable = { intro.setUpdate(it) }
-        intro.onUpdate = { updateManager.updateNow() }
-
         updateManager.isBlocked = { welcome != null }
-        updateManager.onShow = { intro.showUpdate(it) }
-        intro.checkUpdated()
+        updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
+        showUpdated()
         if (state == null) updateFromNotification(intent)
 
         Handler(Looper.getMainLooper()).postDelayed({
             if (!isFinishing && !isDestroyed) {
                 updateManager.checkForUpdate()
             }
-        }, 5000)
+        }, 1500)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         updateFromNotification(intent)
+    }
+
+    /** First launch after installing an update. */
+    private fun showUpdated() {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        @Suppress("DEPRECATION") val code = info.versionCode
+        val name = info.versionName ?: return
+        val prefs = getSharedPreferences("byhim_update_state", MODE_PRIVATE)
+        if (prefs.getInt("seen", 0) == code) return
+        val old = prefs.getString("seenName", null)
+        prefs.edit().putInt("seen", code).putString("seenName", name).apply()
+        if (info.firstInstallTime == info.lastUpdateTime || old == null) return
+        val view = UpdateView(this)
+        view.from = old
+        view.toVersion = name
+        view.changelog = prefs.getString("notes_$code", null).orEmpty()
+        view.onSecondary = {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            welcome = null
+        }
+        welcome = view
+        addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
     }
 
     /** A tap on an update notification starts the update right away. */
@@ -71,7 +90,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        welcome?.let { it.close(); return }
+        welcome?.let { it.onSecondary(); return }
         if (updateManager.onBack() || intro.back()) return
         @Suppress("DEPRECATION") super.onBackPressed()
     }

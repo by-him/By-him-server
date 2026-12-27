@@ -110,6 +110,7 @@ class UpdateManager(private val activity: Activity) {
 
     private var resumedBefore = false
     private var resumed = false
+                skippedVersion = 0 // ask again as soon as the student comes back
 
     private val watcher = object : Runnable {
         override fun run() {
@@ -319,7 +320,6 @@ class UpdateManager(private val activity: Activity) {
             toVersion = found.versionName
             changelog = found.changelog
             if (ready) state = UpdateView.State.READY
-            onOpened = { if (view === screen) onVisibility(true) }
             onPrimary = {
                 when (state) {
                     UpdateView.State.AVAILABLE -> startDownload()
@@ -373,7 +373,11 @@ class UpdateManager(private val activity: Activity) {
     }
 
     /** The update lives inside the intro page, so back behaves normally. */
-    fun onBack(): Boolean = false
+    fun onBack(): Boolean {
+        val screen = view ?: return false
+        if (screen.state == UpdateView.State.AVAILABLE || screen.state == UpdateView.State.READY || screen.state == UpdateView.State.FAILED) dismiss()
+        return true
+    }
 
     /** Status of a saved download, or null if Android no longer has it. */
     private fun downloadStatus(id: Long): Int? =

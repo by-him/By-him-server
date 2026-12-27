@@ -82,6 +82,7 @@ class IntroView(context: Context) : View(context) {
     private var installed = ""
     private var notes: String? = readNotes()
     private var lift = 0f
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun readNotes(): String? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -398,6 +399,10 @@ class IntroView(context: Context) : View(context) {
         image.alpha = (light * (if (old != i) cross else 1f) * 255).toInt()
         c.drawBitmap(backs[i], null, screen, image)
 
+        if (showsNotes(current) && age > 2.2f) {
+            cardPaint.color = 0x99101514.toInt()
+            c.drawRoundRect(20f, descTop - 14, w - 20, descTop + layouts[current].second.height + 14, 18f, 18f, cardPaint)
+        }
         drawDots(c, time, step, smooth((age - 1.35f) / .6f))
         job?.let {
             if (current == pages.size - 1 && it.state == UpdateView.State.DOWNLOADING) {
@@ -503,6 +508,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun body(c: Canvas, n: Int, top: Float, since: Float, dir: Float, leaving: Boolean) {
+        if (showsNotes(n) && now - born < 2200) return // not over the black splash
         val (tp, layout) = layouts[n]
         for (k in 0 until layout.lineCount) {
             val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
