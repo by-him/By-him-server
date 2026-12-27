@@ -20,13 +20,14 @@ class UpdateJob : JobService() {
     companion object {
         private const val JOB_ID = 41
         private const val CHANNEL = "updates"
+        private const val EVERY_MS = 30 * 60 * 1000L
 
         fun schedule(context: Context) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (scheduler.getPendingJob(JOB_ID) != null) return
+            if (scheduler.getPendingJob(JOB_ID)?.intervalMillis == EVERY_MS) return
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(30 * 60 * 1000L)
+                .setPeriodic(EVERY_MS)
                 .setPersisted(true)
                 .build()
             scheduler.schedule(job)
@@ -81,8 +82,9 @@ class UpdateJob : JobService() {
         }
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "التحديثات", NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE
+            this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("update", "1"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val body = json.optString("changelog", "دوس هنا عشان تحدّث.")
         val notification = Notification.Builder(this, CHANNEL)

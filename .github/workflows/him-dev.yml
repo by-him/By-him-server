@@ -99,6 +99,7 @@ jobs:
               f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
               json={"message": {"topic": "dev",
                   "notification": {"title": f"BY HIM 0.{n} جاهز", "body": f"نسخة تجربة {n}"},
+                  "data": {"update": "1"},
                   "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
           r.raise_for_status()
           PY

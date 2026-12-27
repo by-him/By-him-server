@@ -2,6 +2,7 @@
 package com.byhim.app
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +37,9 @@ class MainActivity : Activity() {
         updateManager = UpdateManager(this)
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
 
+        updateManager.onAvailable = { intro.setUpdate(it) }
+        intro.onUpdate = { updateManager.updateNow() }
+
         val started = SystemClock.uptimeMillis()
         updateManager.isBlocked = { welcome != null }
         welcome = WelcomeView.showIfUpdated(this) {
@@ -46,12 +50,25 @@ class MainActivity : Activity() {
             if (left <= 0) updateManager.checkForUpdate()
         }
         if (welcome != null) intro.visibility = View.INVISIBLE
+        if (state == null) updateFromNotification(intent)
 
         Handler(Looper.getMainLooper()).postDelayed({
             if (!isFinishing && !isDestroyed) {
                 updateManager.checkForUpdate()
             }
         }, 5000)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        updateFromNotification(intent)
+    }
+
+    /** A tap on an update notification starts the update right away. */
+    private fun updateFromNotification(from: Intent) {
+        if (from.getStringExtra("update") != "1" || from.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        from.removeExtra("update")
+        updateManager.updateNow()
     }
 
     override fun onResume() {

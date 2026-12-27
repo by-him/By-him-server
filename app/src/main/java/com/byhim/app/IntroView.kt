@@ -22,7 +22,10 @@ private val pages = listOf(
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
         0xFFE8920C.toInt(), 0xFFFFF0C2.toInt(), hex("fff3c4 ffc93c d9870a f0a821 b86e08 4a2a04")),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFF6C63FF.toInt(), 0xFFD6D3FF.toInt(), hex("f5d0ff 8b83ff 4338ca 7c74ff 4f46e5 1e1b4b")))
+        0xFF6C63FF.toInt(), 0xFFD6D3FF.toInt(), hex("f5d0ff 8b83ff 4338ca 7c74ff 4f46e5 1e1b4b")),
+    // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
+    Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
+        0xFF12B886.toInt(), 0xFFC9FFE9.toInt(), hex("d9fff0 3ee6b0 0b7a57 2fcf9a 0d7a58 06301f")))
 
 private class Dot(val color: Int, val size: Int, val phase: Float) {
     var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
@@ -53,7 +56,7 @@ class IntroView(context: Context) : View(context) {
     private var i = 0; private var old = 0; private var done = false
     private var born = 0L; private var changed = 0L; private var last = 0L
     private var progress = 0f
-    private val open = FloatArray(4).also { it[0] = 1f }
+    private val open = FloatArray(pages.size).also { it[0] = 1f }
     private var downX = 0f; private var downY = 0f; private var downAt = 0L
     private var held = false
     private var touched = 0L
@@ -69,15 +72,36 @@ class IntroView(context: Context) : View(context) {
         (Color.red(c) * a + 255 * (1 - a)).toInt(), (Color.green(c) * a + 255 * (1 - a)).toInt(),
         (Color.blue(c) * a + 255 * (1 - a)).toInt())
     private val now get() = SystemClock.uptimeMillis()
-    private val current get() = if (done) 4 else i
+    private val current get() = if (done) pages.size else i
+
+    /** Name of the newer version, or null when there is none. */
+    private var update: String? = null
+    var onUpdate: () -> Unit = {}
+
+    fun setUpdate(version: String?) {
+        if (version == update) return
+        update = version
+        if (w > 0) buildLayouts()
+        if (!done && i == pages.size - 1) { prev = current; old = i; changed = now; scatter(12f) }
+        touched = now; invalidate()
+    }
+
+    private fun titleA(n: Int) = if (n == pages.size) "لسه التطبيق" else if (n == pages.size - 1 && update != null) "فيه تحديث" else pages[n].a
+    private fun titleB(n: Int) = if (n == pages.size) "في البناء" else if (n == pages.size - 1 && update != null) "جديد" else pages[n].b
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
-        shapes = (0..4).map { shape(it) }
+        shapes = (0..pages.size).map { shape(it) }
         backs = pages.mapIndexed { n, page -> back(page, n) }
-        layouts = (0..4).map { n ->
-            val color = pages[min(n, 3)].color
-            val body = if (n == 4) "بنجهّزلك الباقي، استنّانا قريب." else pages[n].desc
+        buildLayouts()
+    }
+
+    private fun buildLayouts() {
+        layouts = (0..pages.size).map { n ->
+            val color = pages[min(n, pages.size - 1)].color
+            val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
+                else if (n == pages.size - 1 && update != null) "الإصدار $update جاهز. بالضغط على «حدّث دلوقتي» أنت موافق على الشروط والأحكام."
+                else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
@@ -123,7 +147,11 @@ class IntroView(context: Context) : View(context) {
                 t.textSize = 54f; t.fontVariationSettings = "'wght' 700"; c.drawText("JIN", 0f, 21f, t)
                 spark(36f, -38f, 17f); spark(19f, -49f, 7f); spark(-37f, 38f, 11f)
             }
-            4 -> { // ترس: تحت البناء
+            4 -> { // سهم تنزيل
+                stroke(13f, 0f, -42f, 0f, 8f); poly(-24f, 2f, 24f, 2f, 0f, 30f)
+                stroke(9f, -38f, 22f, -38f, 42f, 38f, 42f, 38f, 22f)
+            }
+            5 -> { // ترس: تحت البناء
                 line.strokeWidth = 15f; c.drawCircle(0f, 0f, 24f, line)
                 for (j in 0 until 8) {
                     val a = j * PI.toFloat() / 4
@@ -295,7 +323,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
-        val color = pages[min(n, 3)].color
+        val color = pages[min(n, pages.size - 1)].color
         val soft = mix(color, .18f)
         var x = right
         var k = 0
@@ -312,8 +340,8 @@ class IntroView(context: Context) : View(context) {
             }
         }
         c.save(); c.clipRect(0f, y - size * 1.25f, w, y + size * .65f)
-        part(if (n == 4) "لسه التطبيق" else pages[n].a, regular, Color.WHITE, soft)
-        part(if (n == 4) "في البناء" else pages[n].b, bold, soft, mix(color, .75f))
+        part(titleA(n), regular, Color.WHITE, soft)
+        part(titleB(n), bold, soft, mix(color, .75f))
         c.restore()
     }
 
@@ -368,7 +396,7 @@ class IntroView(context: Context) : View(context) {
         val color = pages[i].color
         val blend = 1 - .8f.pow(step)
         for (k in open.indices) open[k] += ((if (k == i) 1f else 0f) - open[k]) * blend
-        val pill = w - 48 - 3 * 17f
+        val pill = w - 48 - (pages.size - 1) * 17f
         val y = barY + (1 - enter) * 24
         val press = if (held && downY > barY - 36 && downY < barY + 36) .975f else 1f
         c.save(); c.scale(press, press, w / 2, y)
@@ -385,7 +413,7 @@ class IntroView(context: Context) : View(context) {
                 paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
                 semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
                 semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
-                if (i == pages.size - 1) c.drawText("يلا نبدأ", r.centerX(), y + 5, semi)
+                if (i == pages.size - 1) c.drawText(if (update != null) "حدّث دلوقتي" else "يلا نبدأ", r.centerX(), y + 5, semi)
                 else {
                     val tx = r.centerX() + 10
                     c.drawText("التالي", tx, y + 5, semi)
@@ -456,7 +484,7 @@ class IntroView(context: Context) : View(context) {
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
-                    if (i == pages.size - 1) setDone(true) else go(i + 1)
+                    if (i < pages.size - 1) go(i + 1) else if (update != null) onUpdate() else setDone(true)
                 } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }

@@ -94,6 +94,7 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_MIN_VERSION: ${{ inputs.min_version }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -145,6 +146,17 @@ jobs:
             exit 1
           fi
 
+          # min_version accepts the same form as the version (1.10) or a versionCode (11000).
+          MIN="${INPUT_MIN_VERSION:-0}"
+          if [[ "$MIN" =~ ^([0-9]+)\.([0-9]{2})$ ]]; then
+            MIN=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100))
+          fi
+          if [[ ! "$MIN" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid min_version. Use 1.10 or 11000."
+            exit 1
+          fi
+          echo "MIN_CODE=$MIN" >> "$GITHUB_ENV"
+
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
@@ -176,7 +188,6 @@ jobs:
           DETAILS: ${{ inputs.details }}
           INTRO: ${{ inputs.intro }}
           IMAGE: ${{ inputs.image }}
-          MIN_VERSION: ${{ inputs.min_version }}
         run: |
           set -euo pipefail
 
@@ -234,7 +245,7 @@ jobs:
           title = os.environ.get("TITLE", "").strip() or "تحديث BY HIM"
           data = {
               "versionCode": int(code),
-              "minVersionCode": min(int(os.environ.get("MIN_VERSION") or 0), int(code)),
+              "minVersionCode": min(int(os.environ["MIN_CODE"]), int(code)),
               "versionName": name,
               "changelog": "\n".join([title] + [i["title"] for i in items]),
               "title": title,
@@ -253,7 +264,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_CODE }}
-          prerelease: ${{ inputs.channel != 'all' }}
+          prerelease: true
           name: "v${{ env.VERSION_NAME }} - ${{ inputs.title || 'BY HIM' }}"
           body: ${{ inputs.details }}
           generate_release_notes: true
@@ -298,7 +309,22 @@ jobs:
           git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
           git add -A app
           git diff --cached --quiet || git commit -m "release $VERSION_NAME"
-          git pull --rebase && git push
+          git pull --rebase
+          git push
+
+      # Phones read the "latest" release, so it changes only after the site is updated.
+      - name: Make the release visible to students
+        if: inputs.channel == 'all'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5; do
+            gh release edit "v$VERSION_CODE" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest && exit 0
+            sleep 10
+          done
+          echo "::error::Site updated but the release is still a pre-release. Run: gh release edit v$VERSION_CODE --prerelease=false --latest"
+          exit 1
 
       - name: Send push notification
         if: inputs.channel == 'all'
@@ -334,6 +360,7 @@ jobs:
               json={"message": {
                   "topic": os.environ["TOPIC"],
                   "notification": note,
+                  "data": {"update": "1"},
                   "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
           print(r.status_code, r.text)
           r.raise_for_status()

@@ -26,6 +26,7 @@ jobs:
           LATEST=$(curl -fsSL https://by-him-download-94px.vercel.app/app/update.json | jq -er .versionCode)
           CODE=$((LATEST + 1))
           if (( CODE >= 10000 )); then NAME="$(printf '%d.%02d' $((CODE / 10000)) $((CODE % 10000 / 100)))"; else NAME="0.$CODE"; fi
+          NAME="$NAME-test"
           bash ./gradlew --no-daemon assembleRelease -PreleaseVersionCode=$CODE -PreleaseVersionName=$NAME
       - uses: actions/upload-artifact@v4
         with:

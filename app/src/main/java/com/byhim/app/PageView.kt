@@ -43,7 +43,7 @@ open class PageView(context: Context) : View(context) {
     private var w = 0f; private var h = 0f; private var top0 = 0f; private var bot = 0f
     private var born = 0L; private var openedAt = 0L; private var sheetAt = 0L; private var shakeAt = 0L
     private var paged = false; private var agreed = false; private var sheet = false
-    private var scrolled = 0f; private var maxScroll = 0f
+    private var scrolled = 0f; private var maxScroll = 0f; private var listTop = Float.MAX_VALUE
     private var downX = 0f; private var downY = 0f; private var lastY = 0f
     private var held = false; private var finger: PointF? = null
     private var lastFrame = 0L; private var step = 1f; private var damp = .86f; private var restless = false
@@ -482,6 +482,7 @@ open class PageView(context: Context) : View(context) {
         appear(c, u, .68f, RectF(20f, y, w - 20, y + hh)) { text(c, n.title, 20f, y, w - 40, size, 700, Color.WHITE) }
         y += hh + 12
         val top = y
+        listTop = top
         c.save(); c.clipRect(0f, top, w, max(top, end))
         y -= scrolled
         val start = y
@@ -565,6 +566,12 @@ open class PageView(context: Context) : View(context) {
         }
     }
 
+    /** Same as pressing "يلا حدّث": used by the intro button and the notification. */
+    fun openNow() {
+        if (openedAt == 0L) { openedAt = now(); scrolled = 0f }
+        agreed = true; sheet = false; invalidate()
+    }
+
     /** Back button: closes the terms sheet first. */
     fun closeSheet(): Boolean {
         if (!sheet) return false
@@ -574,7 +581,8 @@ open class PageView(context: Context) : View(context) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x / d; val y = e.y / d
-        val onNumber = paged && !sheet && y < ty + canvasH && since(openedAt) < if (done) 7f else 1e9f
+        val onNumber = paged && !sheet && y < ty + canvasH && since(openedAt) < (if (done) 7f else 1e9f) &&
+            !(done && maxScroll > 0f && y >= listTop) // a drag on the list scrolls it
         val local = PointF((x - w / 2) / zoom + w / 2, (y - ty - canvasH * .58f) / zoom + canvasH * .58f)
         invalidate()
         when (e.actionMasked) {
