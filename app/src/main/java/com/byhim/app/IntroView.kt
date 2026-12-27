@@ -295,9 +295,9 @@ class IntroView(context: Context) : View(context) {
                 t.textSize = 54f; t.fontVariationSettings = "'wght' 700"; c.drawText("JIN", 0f, 21f, t)
                 spark(36f, -38f, 17f); spark(19f, -49f, 7f); spark(-37f, 38f, 11f)
             }
-            4 -> { // سهم تنزيل
-                stroke(13f, 0f, -42f, 0f, 8f); poly(-24f, 2f, 24f, 2f, 0f, 30f)
-                stroke(9f, -38f, 22f, -38f, 42f, 38f, 42f, 38f, 22f)
+            4 -> { // صح جوه دايرة: آخر تحديث
+                line.strokeWidth = 9f; c.drawCircle(0f, 0f, 40f, line)
+                stroke(11f, -18f, 1f, -5f, 14f, 20f, -13f)
             }
             5 -> { // ترس: تحت البناء
                 line.strokeWidth = 15f; c.drawCircle(0f, 0f, 24f, line)
@@ -401,7 +401,7 @@ class IntroView(context: Context) : View(context) {
 
         if (showsNotes(current) && age > 2.2f) {
             cardPaint.color = 0x99101514.toInt()
-            c.drawRoundRect(20f, descTop - 14, w - 20, descTop + layouts[current].second.height + 14, 18f, 18f, cardPaint)
+            c.drawRoundRect(24f, descTop - 8, w - 34, descTop + layouts[current].second.height + 12, 18f, 18f, cardPaint)
         }
         drawDots(c, time, step, smooth((age - 1.35f) / .6f))
         job?.let {

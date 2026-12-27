@@ -94,37 +94,39 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
         (listOf(j.optString("title")) + List(a.length()) { "• " + a.getJSONObject(it).optString("title") }).joinToString("\n")
     }.getOrDefault(changelog)
 
-    /** Liquid Glass digits, stretched tall like the iOS 26 clock. */
-    private fun number(c: Canvas, s: String, top: Float, tall: Float, alpha: Float, level: Float, t: Float) {
+    /** Glass digits that fill with liquid; [mid] is the vertical centre. */
+    private fun number(c: Canvas, s: String, mid: Float, alpha: Float, level: Float, t: Float) {
         if (alpha <= 0f) return
         val tp = type(100f, 800, Color.WHITE)
-        tp.textSize *= width * .84f / max(1f, tp.measureText(s))
+        val ink = Rect(); tp.getTextBounds(s, 0, s.length, ink)
+        tp.textSize *= min(width * .74f / max(1, ink.width()), height * .27f / (1.3f * max(1, ink.height())))
         val path = Path(); val box = RectF()
         tp.getTextPath(s, 0, s.length, width / 2f, 0f, path)
+        path.op(Path(), Path.Op.UNION) // the variable font has overlapping outlines
         path.computeBounds(box, true)
         val m = Matrix()
-        m.postTranslate(0f, -box.top); m.postScale(1f, tall / box.height(), width / 2f, 0f)
-        m.postTranslate(tiltX * 7 * d, top + tiltY * 5 * d)
+        m.postScale(1f, 1.3f, 0f, box.centerY())
+        m.postTranslate(tiltX * 6 * d, mid - box.centerY() + tiltY * 4 * d)
         path.transform(m); path.computeBounds(box, true)
         val a = (alpha.coerceIn(0f, 1f) * 255).toInt()
         c.save(); c.clipPath(path)
-        p.shader = LinearGradient(0f, box.top, 0f, box.bottom, Color.argb(a * 45 / 100, 255, 255, 255), Color.argb(a / 8, 180, 255, 230), Shader.TileMode.CLAMP)
-        c.drawRect(box, p); p.shader = null
-        val y = box.bottom - box.height() * level
-        wave(c, box.left, box.right, y, box.bottom, 9 * d, t * 3f, Color.argb(a * 6 / 10, 60, 225, 170))
-        wave(c, box.left, box.right, y + 9 * d, box.bottom, 7 * d, -t * 4f, Color.argb(a * 8 / 10, 170, 255, 225))
-        if (state == State.DOWNLOADING || busy) for (k in 0..11) {
-            val f = (t * .45f + k * .29f) % 1f
-            p.color = Color.argb((a * .8f * (1 - f)).toInt(), 255, 255, 255)
-            c.drawCircle(box.left + box.width() * ((k * .618f) % 1f), box.bottom - (box.bottom - y) * f, (2 + k % 3) * d, p)
-        }
+        p.color = Color.argb(a * 16 / 100, 255, 255, 255); c.drawRect(box, p)
+        val amp = 6 * d
+        val y = box.bottom + amp - (box.height() + amp * 2) * level
+        p.shader = LinearGradient(0f, box.top, 0f, box.bottom, Color.WHITE, 0xFF5FE8BA.toInt(), Shader.TileMode.CLAMP)
+        val liquid = Path().apply { moveTo(box.left, box.bottom) }
+        for (k in 0..40) liquid.lineTo(box.left + box.width() * k / 40, y + amp * sin(k / 40f * 8f + t * 3f))
+        liquid.lineTo(box.right, box.bottom); liquid.close()
+        p.alpha = a; c.drawPath(liquid, p); p.shader = null
         c.restore()
-        // bright glass rim with a light that sweeps across
-        val x = box.left + box.width() * ((t * .35f) % 1.8f - .4f)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f * d; p.color = Color.WHITE
-        p.shader = LinearGradient(x, box.top, x + 140 * d, box.bottom, intArrayOf(Color.argb(a / 3, 255, 255, 255), Color.argb(a, 255, 255, 255), Color.argb(a / 3, 255, 255, 255)), null, Shader.TileMode.CLAMP)
-        c.drawPath(path, p)
-        p.shader = null; p.style = Paint.Style.FILL
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.2f * d; p.color = Color.argb(a * 6 / 10, 255, 255, 255)
+        c.drawPath(path, p); p.style = Paint.Style.FILL
+    }
+
+    private fun glow(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        p.color = Color.BLACK
+        p.shader = RadialGradient(x, y, r, color, color and 0x00FFFFFF, Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, p); p.shader = null
     }
 
     private fun button(c: Canvas, r: RectF, label: String, filled: Boolean, a: Float) {
@@ -166,27 +168,31 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
 
     private fun screen(c: Canvas, t: Float, age: Float) {
         val w = width.toFloat(); val h = height.toFloat()
-        val open = ease(age / .65f)
+        val open = ease(age / .6f)
         c.save()
         if (open < 1f) c.clipPath(Path().apply { addCircle(w / 2, h / 2, hypot(w, h) / 2 * open, Path.Direction.CW) })
-        p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF0B5C45.toInt(), 0xFF020706.toInt(), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w, h, p); p.shader = null
+        c.drawColor(0xFF04100C.toInt())
+        glow(c, w * (.2f + .08f * sin(t * .6f)), h * .18f, w * .9f, 0x8814916A.toInt())
+        glow(c, w * (.85f + .06f * cos(t * .5f)), h * .36f, w * .7f, 0x662BC4C4)
 
         val old = from
-        val m = ((age - 1f) / 1.6f).coerceIn(0f, 1f)
-        val top = h * .15f
-        val tall = h * .36f
-        val rise = spring((age - .15f) / .8f)
-        // the old number melts down behind the front layer
-        if (old != null && m < 1f) number(c, old, top + m * m * tall, tall * (1 + m * .5f), 1 - m, 1 - m, t)
-        val level = if (old != null) m else if (state == State.DOWNLOADING) .14f + .86f * fraction else if (state == State.AVAILABLE) .5f else 1f
-        val shown = if (old != null) m else ease((age - .15f) / .5f)
-        number(c, toVersion, top + (1 - rise) * h * .12f, tall, shown, level, t)
+        val m = ease((age - .9f) / 1.2f)
+        val mid = h * .285f
+        val rise = spring((age - .1f) / .8f)
+        val level = if (old != null) m else when (state) {
+            State.DOWNLOADING -> .04f + .96f * fraction
+            State.AVAILABLE -> .38f
+            else -> 1f
+        }
+        if (old != null && m < 1f) number(c, old, mid + m * h * .2f, 1 - m, 1f, t)
+        number(c, toVersion, mid + (1 - rise) * h * .2f, if (old != null) m else ease((age - .1f) / .4f), level, t)
 
-        // front layer covers the bottom of the digits: the depth effect
-        val dx = -tiltX * 14 * d
-        wave(c, -30 * d + dx, w + 30 * d + dx, h * .485f, h, 20 * d, t * .7f, 0xE60A3D2E.toInt())
-        wave(c, -30 * d - dx, w + 30 * d - dx, h * .515f, h, 14 * d, -t * 1.1f, 0xFF04130F.toInt())
+        // the glass sheet sits in front of the digits (depth)
+        val sheet = h * .435f + (1 - spring((age - .2f) / .7f)) * h * .6f - tiltY * 4 * d
+        val panel = RectF(10 * d, sheet, w - 10 * d, h + 40 * d)
+        p.color = 0xE60E1C18.toInt(); c.drawRoundRect(panel, 36 * d, 36 * d, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = 0x33FFFFFF
+        c.drawRoundRect(panel, 36 * d, 36 * d, p); p.style = Paint.Style.FILL
 
         val title = if (old != null) "اتحدّثت خلاص" else when (state) {
             State.AVAILABLE -> "تحديث جديد"
@@ -198,27 +204,29 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
             State.INSTALLING -> "بنثبّت"
             State.FAILED -> "التحميل وقف"
         }
-        text(c, title, h * .10f, 22f, 700, Color.WHITE, ease((age - .2f) / .4f))
+        val shown = ease((age - .35f) / .5f)
+        text(c, "BY HIM", h * .085f, 14f, 700, 0xB3FFFFFF.toInt(), shown)
+        text(c, title, sheet + 46 * d, 24f, 800, Color.WHITE, shown)
         val status = when (state) {
             State.DOWNLOADING -> "${(fraction * 100).toInt()}%"
             State.FAILED -> detail
             else -> ""
         }
-        if (old == null) text(c, status, h * .59f, if (state == State.DOWNLOADING) 30f else 14f, 700, 0xFF7CF0C8.toInt(), 1f)
+        if (old == null) text(c, status, sheet + 74 * d, 15f, 700, 0xFF7CF0C8.toInt(), shown)
 
         val buttons = if (old != null || required || state == State.DOWNLOADING) 1 else 2
-        val bottom = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) - 16 * d
-        other.set(28 * d, bottom - 46 * d, w - 28 * d, bottom)
-        main.set(28 * d, bottom - 108 * d, w - 28 * d, bottom - 56 * d)
-        if (buttons == 1) { main.offset(0f, 56 * d); other.setEmpty() }
+        val bottom = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) - 14 * d
+        other.set(28 * d, bottom - 44 * d, w - 28 * d, bottom)
+        main.set(28 * d, bottom - 104 * d, w - 28 * d, bottom - 52 * d)
+        if (buttons == 1) { main.offset(0f, 52 * d); other.setEmpty() }
 
-        list.set(28 * d, h * .62f, w - 28 * d, main.top - 16 * d)
-        val tp = type(15f, 500, 0xFFE3F5EE.toInt()).apply { textAlign = Paint.Align.LEFT; alpha = (255 * ease((age - .4f) / .5f)).toInt() }
+        list.set(32 * d, sheet + 92 * d, w - 32 * d, main.top - 14 * d)
+        val tp = type(15f, 500, 0xFFC9E2D9.toInt()).apply { textAlign = Paint.Align.LEFT; alpha = (255 * shown).toInt() }
         val notes = notes()
         val layout = StaticLayout.Builder.obtain(notes, 0, notes.length, tp, list.width().toInt())
-            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(4 * d, 1f).build()
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(5 * d, 1f).build()
         maxScroll = max(0f, layout.height - list.height())
-        c.save(); c.clipRect(list); c.translate(list.left, list.top - scroll + (1 - ease((age - .4f) / .5f)) * 24 * d); layout.draw(c); c.restore()
+        c.save(); c.clipRect(list); c.translate(list.left, list.top - scroll); layout.draw(c); c.restore()
 
         val label = if (old != null) "تمام" else when (state) {
             State.AVAILABLE -> "حمّل دلوقتي"
@@ -228,9 +236,9 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
             State.FAILED -> "جرّب تاني"
             else -> ""
         }
-        val in_ = ease((age - .5f) / .4f)
-        if (label.isNotEmpty()) button(c, main, label, state != State.DOWNLOADING, in_) else main.setEmpty()
-        if (buttons == 2) button(c, other, "بعدين", false, in_)
+        val fade = ease((age - .5f) / .4f)
+        if (label.isNotEmpty()) button(c, main, label, state != State.DOWNLOADING, fade) else main.setEmpty()
+        if (buttons == 2) button(c, other, "بعدين", false, fade)
         c.restore()
     }
 
