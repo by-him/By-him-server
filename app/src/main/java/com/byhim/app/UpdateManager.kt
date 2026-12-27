@@ -110,7 +110,6 @@ class UpdateManager(private val activity: Activity) {
 
     private var resumedBefore = false
     private var resumed = false
-                skippedVersion = 0 // ask again as soon as the student comes back
 
     private val watcher = object : Runnable {
         override fun run() {
@@ -149,6 +148,7 @@ class UpdateManager(private val activity: Activity) {
             override fun onActivityPaused(a: Activity) {
                 if (a !== activity) return
                 resumed = false
+                skippedVersion = 0 // ask again as soon as the student comes back
                 main.removeCallbacks(watcher)
             }
 

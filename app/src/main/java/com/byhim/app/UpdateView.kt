@@ -78,6 +78,12 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
+    /** A notification tap skips the small message. */
+    fun openNow() {
+        if (openedAt == 0L) openedAt = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
     private fun ease(t: Float) = 1 - (1 - t.coerceIn(0f, 1f)).pow(3)
     private fun spring(t: Float): Float { val u = t.coerceIn(0f, 1f) - 1; return 1 + 2.7f * u * u * u + 1.7f * u * u }
 
