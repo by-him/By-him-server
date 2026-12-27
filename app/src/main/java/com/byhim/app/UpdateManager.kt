@@ -27,9 +27,10 @@ import java.util.concurrent.Executors
 class UpdateManager(private val activity: Activity) {
     companion object {
         // The repo must stay public: phones read its releases without signing in.
-        val UPDATE_URLS = listOf(
+        val UPDATE_URLS = listOfNotNull(
             if (BuildConfig.HIM_DEV) "https://github.com/by-him/By-him-server/releases/download/him-dev/update.json"
-            else "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
+            else "https://github.com/by-him/By-him-server/releases/latest/download/update.json",
+            "https://by-him-download-94px.vercel.app/app/update.json".takeUnless { BuildConfig.HIM_DEV }
         )
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
