@@ -43,6 +43,6 @@ Workflow يتحقق من توقيع APK بواسطة `apksigner` ويحسب SHA-
 
 ## HIM DEV (نسخة المطوّر)
 - تطبيق منفصل (`com.byhim.app.dev`) بيتثبت جنب BY HIM ومابيأثرش على الطلبة.
-- أول مرة: نزّل `https://by-him-download-94px.vercel.app/app/dev/HimDev.apk`.
+- أول مرة: نزّل `https://github.com/by-him/By-him-server/releases/download/him-dev/HimDev.apk`.
 - أي push على branch `dev` (أو Run workflow على `HIM DEV`) بيطلع تحديث جديد ليه.
 - الرابط مش سري: أي حد يعرفه يقدر ينزّل النسخة.

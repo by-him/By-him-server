@@ -26,11 +26,10 @@ import java.util.concurrent.Executors
 /** Checks public GitHub Releases and installs updates through Android's package installer. */
 class UpdateManager(private val activity: Activity) {
     companion object {
-        // Both must be public. The highest versionCode wins, so either one can publish an update.
-        val UPDATE_URLS = if (BuildConfig.HIM_DEV) listOf("https://by-him-download-94px.vercel.app/app/dev/update.json") else listOf(
-            // GitHub first: it is asked every 10 seconds. Vercel is the backup.
-            "https://github.com/by-him/By-him-server/releases/latest/download/update.json",
-            "https://by-him-download-94px.vercel.app/app/update.json"
+        // The repo must stay public: phones read its releases without signing in.
+        val UPDATE_URLS = listOf(
+            if (BuildConfig.HIM_DEV) "https://github.com/by-him/By-him-server/releases/download/him-dev/update.json"
+            else "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
         )
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"

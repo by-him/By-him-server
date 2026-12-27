@@ -4,7 +4,7 @@ on:
     branches: [dev]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: him-dev
 jobs:
@@ -48,42 +48,41 @@ jobs:
 
       - name: Publish to the dev channel
         env:
-          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git clone "https://x-access-token:$SITE_TOKEN@github.com/by-him/by-him-download.git" "$RUNNER_TEMP/site"
+          OUT="$RUNNER_TEMP/dev"
+          mkdir -p "$OUT"
           APK="app/build/outputs/apk/release/app-release.apk"
-          DIR="$RUNNER_TEMP/site/app/dev"
-          mkdir -p "$DIR"
-          cp "$APK" "$DIR/HimDev-v$GITHUB_RUN_NUMBER.apk"
-          cp "$APK" "$DIR/HimDev.apk"
-          ls "$DIR"/HimDev-v*.apk | sort -V | head -n -2 | xargs -r rm -f
+          cp "$APK" "$OUT/HimDev-v$GITHUB_RUN_NUMBER.apk"
+          cp "$APK" "$OUT/HimDev.apk"
           export SHA="$(sha256sum "$APK" | awk '{print $1}')"
           export NOTE="$(git log -1 --pretty=%s)"
-          python3 - "$DIR/update.json" <<'PY'
+          python3 - "$OUT/update.json" <<'PY'
           import json, os, sys
           n = int(os.environ["GITHUB_RUN_NUMBER"])
+          repo = os.environ["GITHUB_REPOSITORY"]
           title, note = f"نسخة تجربة {n}", os.environ["NOTE"]
           json.dump({"versionCode": n, "minVersionCode": 0, "versionName": f"0.{n}",
               "changelog": title + "\n" + note, "title": title, "intro": "", "image": "",
               "items": [{"tag": "داخلي", "title": note, "text": "", "image": ""}],
-              "apkUrl": f"https://by-him-download-94px.vercel.app/app/dev/HimDev-v{n}.apk",
+              "apkUrl": f"https://github.com/{repo}/releases/download/him-dev/HimDev-v{n}.apk",
               "sha256": os.environ["SHA"]}, open(sys.argv[1], "w"), ensure_ascii=False, indent=2)
           PY
-          cd "$RUNNER_TEMP/site"
-          git config user.name "${{ github.repository_owner }}"
-          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
-          git add -A app/dev
-          git commit -m "him dev $GITHUB_RUN_NUMBER"
-          git pull --rebase
-          git push
+          # A pre-release is never "latest", so students never get it.
+          gh release view him-dev >/dev/null 2>&1 || gh release create him-dev --prerelease --latest=false --title "HIM DEV" --notes "نسخة المطوّر" --target "$GITHUB_SHA"
+          # APKs first, update.json last: it must never point to a missing file.
+          gh release upload him-dev "$OUT/HimDev-v$GITHUB_RUN_NUMBER.apk" "$OUT/HimDev.apk" --clobber
+          gh release upload him-dev "$OUT/update.json" --clobber
+          gh release view him-dev --json assets -q '.assets[].name' | grep '^HimDev-v' | sort -V | head -n -2 |
+            while read -r old; do gh release delete-asset him-dev "$old" --yes; done || true
 
       - name: Notify HIM DEV
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: |
           for i in $(seq 30); do
-            LIVE="$(curl -fsSL --max-time 10 https://by-him-download-94px.vercel.app/app/dev/update.json | jq -r .versionCode || true)"
+            LIVE="$(curl -fsSL --max-time 10 "https://github.com/$GITHUB_REPOSITORY/releases/download/him-dev/update.json" | jq -r .versionCode || true)"
             [[ "$LIVE" == "$GITHUB_RUN_NUMBER" ]] && break
             sleep 10
           done
