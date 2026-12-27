@@ -247,6 +247,7 @@ jobs:
               "versionCode": int(code),
               "minVersionCode": min(int(os.environ["MIN_CODE"]), int(code)),
               "versionName": name,
+              "date": __import__("time").strftime("%Y-%m-%d"),
               "changelog": "\n".join([title] + [i["title"] for i in items]),
               "title": title,
               "intro": os.environ.get("INTRO", "").strip(),

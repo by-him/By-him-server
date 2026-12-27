@@ -66,6 +66,9 @@ class UpdateManager(private val activity: Activity) {
     /** Newer version name, or null when up to date. */
     var onAvailable: (String?) -> Unit = {}
 
+    /** The intro page draws the update; null when there is nothing to show. */
+    var onShow: (UpdateView?) -> Unit = {}
+
     /** Set by updateNow(): the next screen starts downloading by itself. */
     private var startNow = false
 
@@ -168,7 +171,7 @@ class UpdateManager(private val activity: Activity) {
 
     /** Waits while the update screen is open; dismiss() asks again. */
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || view != null || activity.isFinishing || activity.isDestroyed) return
+        if (Build.VERSION.SDK_INT < 33 || (view != null && view?.state != UpdateView.State.AVAILABLE) || activity.isFinishing || activity.isDestroyed) return
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
@@ -218,6 +221,9 @@ class UpdateManager(private val activity: Activity) {
             if (online != null) rememberForced(online)
             if (found.versionCode <= currentVersionCode()) {
                 prefs.edit().remove(PREF_FORCED).apply()
+                // تفاصيل النسخة المتثبتة، عشان صفحة "آخر تحديث"
+                if (online != null && online.versionCode == currentVersionCode())
+                    prefs.edit().putString("notes_${online.versionCode}", online.changelog).apply()
                 main.post { onAvailable(null) }
                 apk.delete()
                 forgetDownload() // the installed version no longer needs its downloaded file
@@ -326,7 +332,7 @@ class UpdateManager(private val activity: Activity) {
             onSecondary = { if (state == UpdateView.State.DOWNLOADING) cancelDownload() else dismiss() }
         }
         view = screen
-        activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        onShow(screen)
         if (startNow) begin(screen)
     }
 
@@ -361,17 +367,13 @@ class UpdateManager(private val activity: Activity) {
         skippedVersion = release?.versionCode ?: 0
         view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
+        onShow(null)
         onVisibility(false)
         askNotifications()
     }
 
-    /** Returns true when the update screen handled the back button. */
-    fun onBack(): Boolean {
-        val screen = view ?: return false
-        val busy = listOf(UpdateView.State.CHECKING, UpdateView.State.DOWNLOADING, UpdateView.State.VERIFYING, UpdateView.State.INSTALLING)
-        if (screen.state !in busy) dismiss()
-        return true
-    }
+    /** The update lives inside the intro page, so back behaves normally. */
+    fun onBack(): Boolean = false
 
     /** Status of a saved download, or null if Android no longer has it. */
     private fun downloadStatus(id: Long): Int? =

@@ -40,16 +40,9 @@ class MainActivity : Activity() {
         updateManager.onAvailable = { intro.setUpdate(it) }
         intro.onUpdate = { updateManager.updateNow() }
 
-        val started = SystemClock.uptimeMillis()
         updateManager.isBlocked = { welcome != null }
-        welcome = WelcomeView.showIfUpdated(this) {
-            intro.visibility = View.VISIBLE
-            welcome = null
-            // لو الفحص اتأجل بسبب شاشة الترحيب، نعمله أول ما تتقفل
-            val left = 5000 - (SystemClock.uptimeMillis() - started)
-            if (left <= 0) updateManager.checkForUpdate()
-        }
-        if (welcome != null) intro.visibility = View.INVISIBLE
+        updateManager.onShow = { intro.showUpdate(it) }
+        intro.checkUpdated()
         if (state == null) updateFromNotification(intent)
 
         Handler(Looper.getMainLooper()).postDelayed({

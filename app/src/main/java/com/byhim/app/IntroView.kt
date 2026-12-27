@@ -78,7 +78,151 @@ class IntroView(context: Context) : View(context) {
     private var update: String? = null
     var onUpdate: () -> Unit = {}
 
+    /** تفاصيل آخر تحديث متثبت: السطر الأول للعنوان والتاريخ، وبعده الإضافات. */
+    private var installed = ""
+    private var notes: String? = readNotes()
+    private var lift = 0f
+
+    private fun readNotes(): String? = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        installed = info.versionName.orEmpty()
+        @Suppress("DEPRECATION") val code = info.versionCode
+        val raw = context.getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE).getString("notes_$code", null)!!
+        val j = if (raw.startsWith("{")) org.json.JSONObject(raw) else null
+        val rows = raw.split('\n', '|').map { it.trim() }.filter { it.isNotEmpty() }
+        val list = j?.getJSONArray("items")
+        val title = j?.optString("title") ?: rows.first()
+        val items = if (list != null) List(list.length()) { list.getJSONObject(it).optString("title") } else rows.drop(1)
+        val months = "يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر".split(' ')
+        val day = java.util.Calendar.getInstance()
+        val published = j?.optString("date").orEmpty().split('-').mapNotNull { it.toIntOrNull() }
+        if (published.size == 3) day.set(published[0], published[1] - 1, published[2]) else day.timeInMillis = info.lastUpdateTime
+        val date = "${day.get(java.util.Calendar.DAY_OF_MONTH)} ${months[day.get(java.util.Calendar.MONTH)]} ${day.get(java.util.Calendar.YEAR)}"
+        fun short(s: String) = if (s.length > 38) s.take(37) + "…" else s
+        val shown = items.filter { it.isNotBlank() }
+        (listOf("${short(title)}  ·  $date") + shown.take(3).map { "• " + short(it) } +
+            listOfNotNull(if (shown.size > 3) "وكمان ${shown.size - 3} تغييرات" else null)).joinToString("\n")
+    }.getOrNull()
+
+    private fun showsNotes(n: Int) = n == pages.size - 1 && update == null && notes != null
+
+    // التحديث كله بيحصل في صفحة "التحديثات"
+    private var job: UpdateView? = null
+    private var jobKey = ""
+    private var from: String? = null
+    private var morphAt = 0L
+    private val words = HashMap<String, List<PointF>>()
+    private val loading get() = job?.state.let {
+        it == UpdateView.State.CHECKING || it == UpdateView.State.DOWNLOADING ||
+            it == UpdateView.State.VERIFYING || it == UpdateView.State.INSTALLING
+    }
+
+    private fun jump() {
+        if (done) { done = false; prev = pages.size; old = i }
+        if (i == pages.size - 1) scatter(16f) else { old = i; prev = i; i = pages.size - 1; scatter(16f) }
+        progress = 0f; changed = now; touched = now
+        if (w > 0) buildLayouts()
+        invalidate()
+    }
+
+    /** تحديث جديد: الطالب يتنقل للصفحة ديت مهما كان فين. */
+    fun showUpdate(screen: UpdateView?) {
+        job = screen
+        if (screen == null) { update = null; if (w > 0) buildLayouts(); invalidate(); return }
+        update = screen.toVersion; from = null
+        jump()
+    }
+
+    /** أول فتح بعد التثبيت: الرقم القديم يتحول للجديد. */
+    fun checkUpdated() {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        @Suppress("DEPRECATION") val code = info.versionCode
+        val name = info.versionName ?: return
+        val prefs = context.getSharedPreferences("byhim_update_state", Context.MODE_PRIVATE)
+        if (prefs.getInt("seen", 0) == code) return
+        val before = prefs.getString("seenName", null)
+        prefs.edit().putInt("seen", code).putString("seenName", name).apply()
+        if (info.firstInstallTime == info.lastUpdateTime) return
+        val parts = name.split('.')
+        from = before ?: if (parts.size == 2) parts[0] + "." + max(0, (parts[1].toIntOrNull() ?: 1) - 1).toString().padStart(parts[1].length, '0') else name
+        jump()
+    }
+
+    private fun word(text: String, part: String, skip: Int): List<PointF> = words.getOrPut("$text|$part|$skip") {
+        val bw = w.toInt(); val bh = (h * .6f).toInt()
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val p = textPaint(700).apply { color = Color.WHITE; textSize = 100f }
+        p.textSize = min(100f * bw * .82f / max(1f, p.measureText(text)), bh * .4f)
+        val x = (bw - p.measureText(text)) / 2 + p.measureText(text, 0, skip)
+        Canvas(bmp).drawText(part, x, bh * .57f - (p.ascent() + p.descent()) / 2, p)
+        val px = IntArray(bw * bh); bmp.getPixels(px, 0, bw, 0, 0, bw, bh); bmp.recycle()
+        val out = ArrayList<PointF>()
+        for (y in 0 until bh step 3) for (cx in 0 until bw step 3) if (px[y * bw + cx] ushr 24 > 128) out.add(PointF(cx.toFloat(), y.toFloat()))
+        out.shuffle(); out
+    }
+
+    /** مكان النقطة وقت التحديث، أو null لو الصفحة بشكلها العادي. */
+    private fun updateTarget(k: Int, clock: Long, out: PointF): Boolean {
+        if (current != pages.size - 1) return false
+        val before = from
+        val screen = job
+        if (before != null) {
+            val t = now - morphAt
+            val after = installed
+            var n = 0
+            while (n < before.length - 1 && n < after.length - 1 && before[n] == after[n]) n++
+            val cut = dots.size * n / max(1, after.length)
+            val text = if (t < 2600) before else after
+            val fixed = k < cut
+            if (!fixed && t in 2600L..4000L) {
+                val r = Random(k * 31 + 7)
+                out.set(r.nextFloat() * w, h * (.08f + .42f * r.nextFloat())); return true
+            }
+            val pts = if (fixed) word(after, after.substring(0, n), 0) else word(text, text.substring(min(n, text.length)), min(n, text.length))
+            if (pts.isEmpty()) return false
+            out.set(pts[k % pts.size]); return true
+        }
+        if (screen == null) return false
+        if (loading) {
+            val part = k.toFloat() / dots.size
+            val fill = if (screen.state == UpdateView.State.DOWNLOADING) screen.fraction else 1f
+            val joined = part <= fill
+            val angle = part * 6.2832f - 1.5708f + if (joined) 0f else clock % 100000 / 900f
+            val radius = w * .3f + (k % 7 - 3) * (if (joined) 2.2f else 11f)
+            out.set(w / 2 + cos(angle) * radius, h * .6f * .52f + sin(angle) * radius); return true
+        }
+        val pts = word(screen.toVersion, screen.toVersion, 0)
+        if (pts.isEmpty()) return false
+        out.set(pts[k % pts.size]); return true
+    }
+
+    private fun jobLabel(screen: UpdateView) = when (screen.state) {
+        UpdateView.State.AVAILABLE -> "حدّث دلوقتي"
+        UpdateView.State.CHECKING -> "ثواني…"
+        UpdateView.State.DOWNLOADING -> "إلغاء التنزيل"
+        UpdateView.State.VERIFYING -> "بنتأكد من الملف…"
+        UpdateView.State.PERMISSION -> "افتح الإعدادات"
+        UpdateView.State.READY -> "ثبّت النسخة"
+        UpdateView.State.INSTALLING -> "بنثبّت…"
+        UpdateView.State.FAILED -> "جرّب تاني"
+    }
+
+    /** بيتنادى كل فريم: يتابع حالة التنزيل. */
+    private fun sync() {
+        if (from != null) {
+            if (born == 0L || now - born < 1700) morphAt = now
+            else if (now - morphAt > 7000) { from = null; changed = now; buildLayouts() }
+        }
+        val screen = job ?: return
+        val key = "${screen.state}|${screen.detail}|${screen.toVersion}"
+        if (key == jobKey) return
+        if (!jobKey.startsWith("${screen.state}|")) scatter(14f)
+        jobKey = key; update = screen.toVersion; buildLayouts()
+    }
+
     fun setUpdate(version: String?) {
+        val fresh = readNotes()
+        if (fresh != notes) { notes = fresh; if (w > 0) buildLayouts(); touched = now; invalidate() }
         if (version == update) return
         update = version
         if (w > 0) buildLayouts()
@@ -86,8 +230,8 @@ class IntroView(context: Context) : View(context) {
         touched = now; invalidate()
     }
 
-    private fun titleA(n: Int) = if (n == pages.size) "لسه التطبيق" else if (n == pages.size - 1 && update != null) "فيه تحديث" else pages[n].a
-    private fun titleB(n: Int) = if (n == pages.size) "في البناء" else if (n == pages.size - 1 && update != null) "جديد" else pages[n].b
+    private fun titleA(n: Int) = if (n == pages.size - 1 && from != null) "اتحدّثت" else if (n == pages.size - 1 && loading) "بنحمّل" else if (showsNotes(n)) "آخر تحديث" else if (n == pages.size) "لسه التطبيق" else if (n == pages.size - 1 && update != null) "فيه تحديث" else pages[n].a
+    private fun titleB(n: Int) = if (n == pages.size - 1 && from != null) "خلاص" else if (n == pages.size - 1 && loading) "التحديث" else if (showsNotes(n)) installed else if (n == pages.size) "في البناء" else if (n == pages.size - 1 && update != null) "جديد" else pages[n].b
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
@@ -100,7 +244,10 @@ class IntroView(context: Context) : View(context) {
         layouts = (0..pages.size).map { n ->
             val color = pages[min(n, pages.size - 1)].color
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
+                else if (n == pages.size - 1 && job?.state == UpdateView.State.PERMISSION) "اسمح لـ BY HIM يثبّت التطبيقات وارجع هنا."
+                else if (n == pages.size - 1 && job != null && (loading || job?.state == UpdateView.State.FAILED)) job!!.detail
                 else if (n == pages.size - 1 && update != null) "الإصدار $update جاهز."
+                else if (showsNotes(n)) notes!!
                 else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 13.5f
@@ -206,7 +353,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun go(n: Int) {
-        val next = n.coerceIn(0, pages.size - 1)
+        val next = if (job?.required == true) pages.size - 1 else n.coerceIn(0, pages.size - 1)
         if (next == i) return
         prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); invalidate()
     }
@@ -231,11 +378,15 @@ class IntroView(context: Context) : View(context) {
         val age = (time - born) / 1000f
         val page = pages[i]
         bottom = (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d
+        sync()
         c.drawColor(Color.BLACK)
         c.save(); c.scale(d, d)
 
         val barY = h - bottom - 54
-        val descTop = barY - 116
+        // صفحة آخر تحديث فيها سطور أكتر، فالنص كله بيطلع لفوق
+        val extra = if (current == pages.size - 1 && layouts.isNotEmpty()) max(0f, layouts[current].second.height - 36f) else 0f
+        lift += (extra - lift) * (1 - .8f.pow(step))
+        val descTop = barY - 116 - lift
         val titleY = descTop - 22
         val brandY = titleY - 48
         val right = w - 42
@@ -248,6 +399,12 @@ class IntroView(context: Context) : View(context) {
         c.drawBitmap(backs[i], null, screen, image)
 
         drawDots(c, time, step, smooth((age - 1.35f) / .6f))
+        job?.let {
+            if (current == pages.size - 1 && it.state == UpdateView.State.DOWNLOADING) {
+                bold.textSize = 34f; bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.color = Color.WHITE
+                c.drawText("${(it.fraction * 100).toInt()}%", w / 2, h * .6f * .52f + 12, bold)
+            }
+        }
 
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
         val size = (w * .074f).coerceIn(22f, 28f)
@@ -319,7 +476,7 @@ class IntroView(context: Context) : View(context) {
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // نوقف الرسم لما الشاشة تسكن علشان البطارية، وأي لمسة تشغّله تاني
-        if (held || (!done && progress < 1f) || time - maxOf(changed, touched) < 4000) postInvalidateOnAnimation()
+        if (job != null || from != null || held || (!done && progress < 1f) || time - maxOf(changed, touched) < 4000) postInvalidateOnAnimation()
     }
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
@@ -370,8 +527,9 @@ class IntroView(context: Context) : View(context) {
         if (shown <= 0f || targets.isEmpty()) return
         val clock = time % 1_000_000
         val damp = .85f.pow(step)
+        val spot = PointF()
         dots.forEachIndexed { k, p ->
-            val q = targets[k % targets.size]
+            val q = if (updateTarget(k, clock, spot)) spot else targets[k % targets.size]
             p.vx += (q.x + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
             p.vy += (q.y + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
             finger?.let {
@@ -413,7 +571,7 @@ class IntroView(context: Context) : View(context) {
                 paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
                 semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
                 semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
-                if (i == pages.size - 1) c.drawText(if (update != null) "حدّث دلوقتي" else "يلا نبدأ", r.centerX(), y + 5, semi)
+                if (i == pages.size - 1) c.drawText(job?.let { jobLabel(it) } ?: if (update != null) "حدّث دلوقتي" else "يلا نبدأ", r.centerX(), y + 5, semi)
                 else {
                     val tx = r.centerX() + 10
                     c.drawText("التالي", tx, y + 5, semi)
@@ -484,7 +642,10 @@ class IntroView(context: Context) : View(context) {
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
-                    if (i < pages.size - 1) go(i + 1) else if (update != null) onUpdate() else setDone(true)
+                    val screen = job
+                    if (i < pages.size - 1) go(i + 1)
+                    else if (screen?.state == UpdateView.State.DOWNLOADING) screen.onSecondary()
+                    else if (update != null) onUpdate() else setDone(true)
                 } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }
