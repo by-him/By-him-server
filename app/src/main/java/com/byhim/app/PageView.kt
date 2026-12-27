@@ -9,11 +9,6 @@ import android.view.View
 import kotlin.math.*
 import kotlin.random.Random
 
-private class Drop(var x: Float, var y: Float) {
-    var vx = 0f; var vy = 0f
-    val o = Random.nextFloat() * 7
-}
-
 /** Native port of the old update page. All units are dp, same numbers as the CSS. */
 open class PageView(context: Context) : View(context) {
     var required = false
@@ -28,9 +23,9 @@ open class PageView(context: Context) : View(context) {
     var detail = ""
         set(v) { field = v; invalidate() }
     var toVersion = ""
-        set(v) { if (field != v) { field = v; rebuild = true; invalidate() } }
+        set(v) { field = v; invalidate() }
     var changelog = ""
-        set(v) { field = v; cachedNotes = null; invalidate() }
+        set(v) { if (field != v) { field = v; cachedNotes = null; index = 0; invalidate() } }
     private var cachedNotes: Notes? = null
     protected var fromVersion = ""
     protected var done = false
@@ -46,32 +41,10 @@ open class PageView(context: Context) : View(context) {
     private var scrolled = 0f; private var maxScroll = 0f
     private var downX = 0f; private var downY = 0f; private var lastY = 0f
     private var held = false; private var finger: PointF? = null
-    private var lastFrame = 0L; private var step = 1f; private var damp = .86f; private var restless = false
-    private var ty = 0f; private var zoom = 1f; private var canvasH = 0f
-
-    // الرقم
-    private var rebuild = true
-    private var fixedPts = emptyList<PointF>(); private var a = emptyList<PointF>(); private var b = emptyList<PointF>()
-    private var fixed = emptyList<Drop>(); private var moving = emptyList<Drop>()
-    private var mask: Bitmap? = null
-    private val sprite = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).also { bmp ->
-        // قرص نصف قطره 5 بعد Gaussian blur بقيمة 4.5 (نفس فلتر goo)
-        val s2 = 2 * 4.5f * 4.5f
-        for (y in 0 until 32) for (x in 0 until 32) {
-            var sum = 0f
-            for (i in -10..10) for (j in -10..10) {
-                val u = i / 2f; val v = j / 2f
-                if (u * u + v * v <= 25) sum += exp(-((x - 15.5f - u).pow(2) + (y - 15.5f - v).pow(2)) / s2)
-            }
-            bmp.setPixel(x, y, Color.argb((sum * .25f / (PI.toFloat() * s2) * 255).toInt().coerceIn(0, 255), 255, 255, 255))
-        }
-    }
-
-    private fun matrix(r: Float, g: Float, bl: Float, gain: Float, offset: Float) = ColorMatrixColorFilter(floatArrayOf(
-        0f, 0f, 0f, 0f, r, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, bl, 0f, 0f, 0f, gain, offset))
-    private val goo = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = matrix(255f, 255f, 255f, 24f, -2550f) }
-    private val shadow = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = matrix(0f, 0f, 0f, .7f, -20f) }
-    private val tint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN) }
+    private var lastFrame = 0L; private var step = 1f
+    private val orbs = TagOrbs()
+    private var index = 0; private var slideAt = 0L
+    private var orbY = 0f; private var orbSize = 0f
 
     private fun now() = SystemClock.uptimeMillis()
     private fun since(t: Long) = (now() - t) / 1000f
@@ -131,94 +104,6 @@ open class PageView(context: Context) : View(context) {
         if (action != null) hits.add(r to action)
     }
 
-    private fun sample(s: String, x: Float, size: Float, cw: Int, ch: Int): List<PointF> {
-        if (s.isEmpty()) return emptyList()
-        val bmp = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-        val p = font(size, 700).apply { this.color = Color.WHITE }
-        Canvas(bmp).drawText(s, x, ch * .58f - (p.ascent() + p.descent()) / 2, p)
-        val out = ArrayList<PointF>()
-        for (j in 0 until ch step 6) for (i in 0 until cw step 6)
-            if (Color.alpha(bmp.getPixel(i, j)) > 128) out.add(PointF(i.toFloat(), j.toFloat()))
-        bmp.recycle()
-        return out
-    }
-
-    private fun build() {
-        val cw = w.toInt(); val ch = canvasH.toInt()
-        if (cw <= 0 || ch <= 0 || toVersion.isEmpty()) return
-        rebuild = false
-        val to = toVersion; val from = if (done) fromVersion else to
-        var n = 0
-        while (n < from.length && n < to.length && from[n] == to[n]) n++
-        if (n == from.length && n == to.length) n = max(0, n - 1)
-        var size = min(ch * .64f, cw * .66f)
-        fun widest() = max(font(size, 700).measureText(from), font(size, 700).measureText(to))
-        size *= min(1f, cw * .9f / max(1f, widest()))
-        val start = (cw - widest()) / 2
-        val head = to.take(n)
-        val x = start + font(size, 700).measureText(head)
-        fixedPts = sample(head, start, size, cw, ch)
-        a = sample(from.drop(n), x, size, cw, ch); b = sample(to.drop(n), x, size, cw, ch)
-        if (a.isEmpty()) a = b
-        if (b.isEmpty()) b = a
-        fixed = fixedPts.map { Drop(it.x, it.y) }
-        moving = if (a.isEmpty()) emptyList() else List(max(a.size, b.size)) { Drop(a[it % a.size].x, a[it % a.size].y) }
-        mask?.recycle()
-        mask = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun move(q: Drop, x: Float, y: Float, k: Float) {
-        q.vx = (q.vx + (x - q.x) * k * step) * damp; q.vy = (q.vy + (y - q.y) * k * step) * damp
-        finger?.let {
-            val dx = q.x - it.x; val dy = q.y - it.y; val r = max(1f, hypot(dx, dy))
-            if (r < 60) { val f = (60 - r) / 60 * 4.5f * step; q.vx += dx / r * f; q.vy += dy / r * f }
-        }
-        q.x += q.vx * step; q.y += q.vy * step
-        if (abs(q.vx) > .02f || abs(q.vy) > .02f || abs(x - q.x) > .1f || abs(y - q.y) > .1f) restless = true
-    }
-
-    private fun number(c: Canvas, age: Float) {
-        if (rebuild) build()
-        val m = mask ?: return
-        if (fixed.isEmpty() && moving.isEmpty()) return
-        m.eraseColor(0)
-        val mc = Canvas(m)
-        var hi = canvasH; var lo = 0f
-        (fixedPts + a).forEach { hi = min(hi, it.y); lo = max(lo, it.y) }
-        fixed.forEachIndexed { i, q -> move(q, fixedPts[i].x, fixedPts[i].y, .022f); mc.drawBitmap(sprite, q.x - 16, q.y - 16, null) }
-        val cx = a.map { it.x }.average().toFloat(); val cy = a.map { it.y }.average().toFloat()
-        val swirl = if (done && age in 0f..2.6f) sin(min(1f, age / 2.6f) * PI.toFloat()) else 0f
-        val level = lo - (lo - hi) * fraction
-        val t = now() % 1_000_000
-        moving.forEachIndexed { i, q ->
-            var x = a[i % a.size].x; var y = a[i % a.size].y
-            if (done) {
-                val p = ((age - .9f - q.o * .09f) / 1.5f).coerceIn(0f, 1f); val e = p * p * (3 - 2 * p)
-                x = lerp(x, b[i % b.size].x, e); y = lerp(y, b[i % b.size].y, e)
-                val s = swirl * (1 - e * .4f); val angle = age * 3.4f + q.o
-                val nx = x + (cx - x) * s * .55f + cos(angle + y / 26) * 26 * s
-                y += (cy - y) * s * .55f + sin(angle * 1.3f + x / 22) * 30 * s
-                x = nx
-            } else if (state == UpdateView.State.DOWNLOADING && fraction > 0 && abs(q.y - level) < 14) {
-                x += sin(t / 120f + q.o) * 3; y += cos(t / 150f + x / 14) * 5
-            }
-            move(q, x, y, .028f); mc.drawBitmap(sprite, q.x - 16, q.y - 16, null)
-        }
-        halo(c, w / 2, ty + canvasH * .58f, w * .55f, canvasH * .3f, argb(0x668B5CFF))
-        c.save()
-        c.translate(0f, ty); c.scale(zoom, zoom, w / 2, canvasH * .58f)
-        c.drawBitmap(m, 0f, 18f, shadow)
-        c.saveLayer(0f, 0f, w, canvasH, null)
-        c.drawBitmap(m, 0f, 0f, goo)
-        val pink = argb(0xFFFFA6D2)
-        tint.shader = if (!done && state == UpdateView.State.DOWNLOADING) {
-            val l = 1 - fraction.coerceIn(0f, 1f); val dim = argb(0x55FFFFFF)
-            LinearGradient(0f, hi, 0f, lo, intArrayOf(dim, dim, Color.WHITE, pink), floatArrayOf(0f, l, l, 1f), Shader.TileMode.CLAMP)
-        } else LinearGradient(0f, hi, 0f, lo, Color.WHITE, pink, Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w, canvasH, tint)
-        c.restore(); c.restore()
-    }
-
     private fun background(c: Canvas) {
         paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(argb(0xFF7C4DFF), argb(0xFF3B1D8F), argb(0xFF140B2E), argb(0xFF08050F)),
             floatArrayOf(0f, .3f, .6f, 1f), Shader.TileMode.CLAMP)
@@ -238,21 +123,18 @@ open class PageView(context: Context) : View(context) {
         rootWindowInsets?.let { top0 = it.systemWindowInsetTop / d; bot = it.systemWindowInsetBottom / d }
         w = width / d; h = height / d
         val small = h <= 700
-        val ch = h * if (small) .46f else .6f
-        if (ch != canvasH) { canvasH = ch; rebuild = true }
         hits.clear()
         val frame = now()
         step = if (lastFrame == 0L) 1f else ((frame - lastFrame) / 16.67f).coerceIn(0f, 2f)
-        lastFrame = frame; damp = .86f.pow(step); restless = false
+        lastFrame = frame
         c.save(); c.scale(d, d)
-        if (done && !paged) { paged = true; openedAt = now() - 900 }
+        if (done && !paged) { paged = true; openedAt = now() - 900; slideAt = now() }
         val open = if (openedAt == 0L) -1f else since(openedAt)
         if (!paged && open >= .9f) {
             paged = true; onOpened()
-            if (rebuild) build()
-            (fixed + moving).forEach { it.x += (Random.nextFloat() - .5f) * 160; it.y += 80 + Random.nextFloat() * 120 }
+            slideAt = now(); orbs.burst(60f)
         }
-        if (paged) page(c, open - .9f, small) else ask(c)
+        if (paged) page(c, small) else ask(c)
         if (!done && open in 0f..1.8f) wipe(c, open)
         if (!done && state == UpdateView.State.INSTALLING) {
             paint.color = Color.BLACK; c.drawRect(0f, 0f, w, h, paint)
@@ -264,13 +146,7 @@ open class PageView(context: Context) : View(context) {
     }
 
     /** False only when the next frame would look exactly like this one. */
-    private fun animating(): Boolean {
-        if (held || restless || rebuild || since(shakeAt) < .6f || since(sheetAt) < .6f) return true
-        if (state == UpdateView.State.DOWNLOADING) return true
-        if (!paged) return true
-        val revealAfter = if (done) 6.1f else 3f
-        return since(openedAt) < .9f + revealAfter + 2.5f + notes().items.size * .13f
-    }
+    private fun animating() = paged || held || since(shakeAt) < .6f || since(sheetAt) < .6f || since(born) < 1.5f
 
     private fun wipe(c: Canvas, t: Float) {
         listOf(0xFF08050FL, 0xFF3B1D8FL, 0xFF7C4DFFL).forEachIndexed { i, color ->
@@ -338,13 +214,9 @@ open class PageView(context: Context) : View(context) {
 
     /** One feature card. Pass c = null to only measure. */
     private fun card(c: Canvas?, item: Item, x: Float, y: Float, width: Float): Float {
-        val (name, color) = when (item.tag) {
-            "جديد" -> "إضافة جديدة" to 0xFF2EE6A6L
-            "شكل" -> "تحديث شكلي" to 0xFFFF5CA8L
-            "داخلي" -> "تحديث داخلي" to 0xFF5CC8FFL
-            "إصلاح" -> "إصلاح" to 0xFFFFB03AL
-            else -> item.tag to 0xFFC4B0FFL
-        }
+        val kind = OrbTag.of(item.tag)
+        val name = if (item.tag.isEmpty()) "" else kind.label
+        val color = kind.color
         val accent = if (name.isEmpty()) 0xFFC4B0FFL else color
         val inner = width - 40
         val title = layout(item.title, inner, 18f, 700, Color.WHITE, false, 1.2f)
@@ -418,33 +290,72 @@ open class PageView(context: Context) : View(context) {
         val start = py
         if (n.intro.isNotEmpty()) py += text(c, n.intro, 24f, py, w - 48, 14f, 300, argb(0xFFD6C8FF), false, 1.6f) + 14
         py += picture(c, n.image, 20f, py, w - 40)
-        n.items.forEach { py += card(c, it, 20f, py, w - 40) + 12 }
+        n.items.forEachIndexed { i, item ->
+            val rh = card(c, item, 20f, py, w - 40)
+            val seen = RectF(20f, max(py, y), w - 20, min(py + rh, end))
+            if (seen.height() > 0) hits.add(seen to { index = i; openedAt = now(); scrolled = 0f })
+            py += rh + 12
+        }
         c.restore()
         maxScroll = max(0f, py - start - (end - y))
         val r = RectF(24f, h - bot - 130, w - 24, h - bot - 68)
         liquid(c, r)
         button(c, r, "يلا حدّث", 16f, 700, Color.WHITE, 0) {
-            if (openedAt == 0L) { openedAt = now(); scrolled = 0f }
+            if (openedAt == 0L) { index = 0; openedAt = now(); scrolled = 0f }
         }
         if (!required) button(c, RectF(24f, h - bot - 60, w - 24, h - bot - 18), "بعدين", 14f, 400, argb(0xB0FFFFFF), 0) { onSecondary() }
         c.restore()
     }
 
-    private fun page(c: Canvas, age: Float, small: Boolean) {
+    private fun go(to: Int) {
+        val count = max(1, notes().items.size)
+        index = (to + count) % count; slideAt = now(); scrolled = 0f
+    }
+
+    private fun page(c: Canvas, small: Boolean) {
         background(c)
-        val revealAfter = if (done) 6.1f else .6f
-        val u = age - revealAfter
-        val k = ease(u / 1.3f)
-        ty = if (done) lerp(h * if (small) .10f else .13f, -h * if (small) .07f else .16f, k) else h * .47f - canvasH * .58f
-        zoom = if (done) lerp(1f, if (small) .55f else .6f, k) else .95f
-        number(c, age - 1f)
-        if (!done) {
-            text(c, "تحديث BY HIM", 0f, top0 + 80, w, 24f, 700, Color.WHITE)
-            text(c, if (state == UpdateView.State.DOWNLOADING) "الرقم بيتملي مع التنزيل" else "الإصدار $toVersion جاهز ليك",
-                0f, h * .70f, w, 15f, 400, argb(0xFFF0E9FF))
-            footer(c)
-        } else if (u < 0) text(c, "بنجهّزلك الجديد…", 0f, h * .78f - 20, w, 15f, 400, argb(0xFFD6C8FF))
-        else info(c, u, small)
+        val n = notes()
+        val items = n.items.ifEmpty { listOf(Item("", n.title, n.intro, "")) }
+        index = index.coerceIn(0, items.size - 1)
+        if (!held && !sheet && scrolled == 0f && items.size > 1 && since(slideAt) > 4.5f) go(index + 1)
+        val item = items[index]
+        val tag = OrbTag.of(item.tag)
+        orbs.show(tag)
+
+        text(c, if (done) "اتحدّثت خلاص" else "تحديث BY HIM", 0f, top0 + 62, w, 22f, 700, Color.WHITE)
+        text(c, if (done) "من $fromVersion لـ $toVersion" else "الإصدار $toVersion", 0f, top0 + 94, w, 13f, 400, argb(0xFFD6C8FF))
+
+        orbSize = min(w * .7f, h * if (small) .26f else .32f)
+        orbY = top0 + 120 + orbSize / 2
+        halo(c, w / 2, orbY, orbSize * .7f, orbSize * .6f, argb(tag.color, .28f))
+        orbs.draw(c, w / 2, orbY, orbSize, finger, step, if (!done && state == UpdateView.State.DOWNLOADING) fraction.coerceIn(0f, 1f) else 1f)
+
+        // نقط التنقل
+        val dotsY = orbY + orbSize / 2 + 10
+        var x = w / 2 + (items.size - 1) * 7f + 6
+        items.indices.forEach { i ->
+            val wide = if (i == index) 9f else 3f
+            box(c, RectF(x - wide - 3, dotsY, x, dotsY + 6), 3f, argb(if (i == index) tag.color else 0x55FFFFFFL))
+            x -= wide + 9
+        }
+
+        val top = dotsY + 18
+        val end = h - 146 - bot
+        c.save(); c.clipRect(0f, top, w, max(top, end))
+        val fade = ease(since(slideAt) / .4f)
+        c.saveLayerAlpha(0f, top, w, max(top, end), (fade * 255).toInt())
+        var y = top - scrolled + 14 * (1 - fade)
+        val start = y
+        val tw = font(12f, 700).measureText(tag.label) + 30
+        box(c, RectF((w - tw) / 2, y, (w + tw) / 2, y + 28), 14f, argb(tag.color))
+        text(c, tag.label, (w - tw) / 2, y + 4, tw, 12f, 700, argb(0xFF140B2E)); y += 38
+        y += text(c, item.title, 24f, y, w - 48, if (small) 19f else 23f, 700, Color.WHITE) + 8
+        if (item.text.isNotEmpty()) y += text(c, item.text, 32f, y, w - 64, 14f, 300, argb(0xFFDCD5F2), true, 1.55f) + 10
+        y += picture(c, item.image.ifEmpty { if (index == 0) n.image else "" }, 24f, y, w - 48)
+        c.restore(); c.restore()
+        maxScroll = max(0f, y - start - (end - top))
+
+        footer(c)
         val busy = state == UpdateView.State.CHECKING || state == UpdateView.State.VERIFYING || state == UpdateView.State.INSTALLING
         if (done || (!busy && (!required || state == UpdateView.State.DOWNLOADING))) {
             val label = if (done) "تخطي" else if (state == UpdateView.State.DOWNLOADING) "إلغاء" else "لاحقًا"
@@ -454,48 +365,6 @@ open class PageView(context: Context) : View(context) {
             button(c, r, label, 13.5f, 700, Color.WHITE, 0) { onSecondary() }
         }
         if (sheet || since(sheetAt) < .45f) terms(c)
-    }
-
-    private fun appear(c: Canvas, u: Float, delay: Float, r: RectF, content: () -> Unit) {
-        val t = (u - delay) / .6f
-        if (t <= 0) return
-        c.saveLayerAlpha(r.left, r.top - 30, r.right, r.bottom + 60, (ease(t) * 255).toInt())
-        c.translate(0f, 22 * (1 - spring(t)))
-        content()
-        c.restore()
-    }
-
-    private fun info(c: Canvas, u: Float, small: Boolean) {
-        var y = top0 + h * if (small) .27f else .30f
-        val end = h - 146 - bot
-        val tagText = "الإصدار $toVersion"
-        val tw = font(12.5f, 400).measureText(tagText) + 34
-        val tagBox = RectF((w - tw) / 2, y, (w + tw) / 2, y + 32)
-        appear(c, u, .55f, tagBox) {
-            box(c, tagBox, 16f, argb(0x2E7C4DFF), argb(0x40C4B0FF))
-            text(c, tagText, tagBox.left, y + 6, tw, 12.5f, 400, argb(0xFFD6C8FF))
-        }
-        y += 32 + if (small) 6 else 10
-        val n = notes()
-        val size = if (small) 20f else 25f
-        val hh = layout(n.title, w - 40, size, 700, 0, true, 1.2f).height.toFloat()
-        appear(c, u, .68f, RectF(20f, y, w - 20, y + hh)) { text(c, n.title, 20f, y, w - 40, size, 700, Color.WHITE) }
-        y += hh + 12
-        val top = y
-        c.save(); c.clipRect(0f, top, w, max(top, end))
-        y -= scrolled
-        val start = y
-        if (n.intro.isNotEmpty()) y += text(c, n.intro, 24f, y, w - 48, 14.5f, 300, argb(0xFFD6C8FF), true, 1.6f) + 14
-        y += picture(c, n.image, 20f, y, w - 40)
-        n.items.forEachIndexed { i, item ->
-            val rh = card(null, item, 20f, y, w - 40)
-            appear(c, u, .85f + i * .13f, RectF(20f, y, w - 20, y + rh)) { card(c, item, 20f, y, w - 40) }
-            y += rh + 12
-        }
-        c.restore()
-        maxScroll = max(0f, y - start - (end - top))
-
-        appear(c, u, .9f, RectF(0f, h - 150 - bot, w, h - bot)) { footer(c) }
     }
 
     private fun footer(c: Canvas) {
@@ -574,11 +443,11 @@ open class PageView(context: Context) : View(context) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x / d; val y = e.y / d
-        val onNumber = paged && !sheet && y < ty + canvasH && since(openedAt) < if (done) 7f else 1e9f
-        val local = PointF((x - w / 2) / zoom + w / 2, (y - ty - canvasH * .58f) / zoom + canvasH * .58f)
+        val onOrb = paged && !sheet && abs(y - orbY) < orbSize / 2
+        val local = PointF(x, y)
         invalidate()
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { held = true; downX = x; downY = y; lastY = y; if (onNumber) finger = local }
+            MotionEvent.ACTION_DOWN -> { held = true; downX = x; downY = y; lastY = y; if (onOrb) finger = local }
             MotionEvent.ACTION_MOVE -> {
                 if (finger != null) finger = local
                 else if (!sheet) scrolled = (scrolled + lastY - y).coerceIn(0f, maxScroll)
@@ -586,7 +455,9 @@ open class PageView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP -> {
                 held = false; finger = null
-                if (hypot(x - downX, y - downY) < 12) hits.lastOrNull { it.first.contains(x, y) }?.second?.invoke()
+                val dx = x - downX
+                if (paged && !sheet && abs(dx) > 50 && abs(dx) > abs(y - downY)) go(index + if (dx > 0) 1 else -1)
+                else if (hypot(dx, y - downY) < 12) hits.lastOrNull { it.first.contains(x, y) }?.second?.invoke()
             }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
         }
