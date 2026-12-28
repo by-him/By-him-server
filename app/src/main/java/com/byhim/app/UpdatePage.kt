@@ -112,7 +112,10 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         addView(button, LayoutParams(-1, px(62f), Gravity.BOTTOM).apply { setMargins(px(24f), 0, px(24f), px(18f)) })
     }
 
-    fun texts(title: String, body: String) { heading.text = title; intro.text = body }
+    fun texts(title: String, body: String) {
+        heading.text = title; intro.text = body
+        intro.visibility = if (body.isBlank()) View.GONE else View.VISIBLE
+    }
     fun action(text: String, tag: String) { action.text = text; badge.text = tag }
 
     fun progress(value: Float, busy: Boolean) {
@@ -232,11 +235,14 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             }
         }
         val title = label(item.title, 16f, 500, Color.WHITE)
-        val sub = label(item.text.ifEmpty { item.tag }, 14f, 300, c("#8e8e93"))
+        val sub = label(item.text, 14f, 300, c("#8e8e93"))
+        if (item.text.isEmpty()) sub.visibility = View.GONE
         val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(sub) }
         val card = LinearLayout(context)
         card.orientation = if (strip) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         card.isBaselineAligned = false
+        card.clipToPadding = false
+        words.clipToPadding = false
         card.gravity = if (strip) Gravity.CENTER_VERTICAL else Gravity.RIGHT
         card.addView(icon, px(32f), px(32f))
         if (!strip) card.addView(Space(context), LinearLayout.LayoutParams(1, px(14f), 1f))
@@ -308,7 +314,12 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                 spot(r.width() * .15f, 0f, r.width() * .9f, r.height() * .8f, c("#9964d2ff"))
                 spot(r.width(), r.height(), r.width() * .9f, r.height() * .9f, c("#99ff6482"))
             }
-            clipToOutline = false
+            // Rounded bottom corners for everything inside, glass included.
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) =
+                    outline.setRoundRect(0, -px(36f), view.width, view.height, dp(36f))
+            }
+            clipToOutline = true
         }
 
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -335,7 +346,12 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                 val rec = node.beginRecording()
                 background.draw(rec)
                 rec.translate(number.x, number.y)
-                number.draw(rec)
+                if (number.alpha > 0f) {
+                    val layer = rec.saveLayerAlpha(0f, 0f, number.width.toFloat(), number.height.toFloat(),
+                        (number.alpha * 255).toInt())
+                    number.draw(rec)
+                    rec.restoreToCount(layer)
+                }
                 node.endRecording()
                 node.setRenderEffect(RenderEffect.createBlurEffect(dp(3f), dp(3f), Shader.TileMode.CLAMP))
             }

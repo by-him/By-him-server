@@ -243,12 +243,17 @@ class UpdateView(context: Context) : FrameLayout(context) {
         sheetOpen = false
         slide(false)
         page.visibility = VISIBLE
-        page.prepare()
         val old = from
         if (old == null) {
             page.animate().alpha(1f).setDuration(250).start()
-            page.enter()
+            val seen = context.getSharedPreferences("byhim_update_state", android.content.Context.MODE_PRIVATE)
+            if (seen.getString("entered", null) != toVersion) {
+                seen.edit().putString("entered", toVersion).apply()
+                page.prepare()
+                page.enter()
+            }
         } else {
+            page.prepare()
             page.alpha = 1f
             // Wait for the first real frame before moving anything.
             post {
