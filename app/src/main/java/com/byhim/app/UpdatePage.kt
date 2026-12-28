@@ -57,7 +57,7 @@ private val PATTERNS = listOf("S T", "GG TS", "GGS SGG", "SGGS GGSS", "SGGGG GGS
 
 /** The update page: hero, cards and button. */
 class UpdatePage(context: Context) : FrameLayout(context) {
-    class Item(val tag: String, val title: String, val text: String)
+    class Item(val tag: String, val title: String, val text: String, val color: String? = null)
     companion object { val ICONS: Map<String, Pair<String, String>> get() = ICON_DATA }
 
     val number = VersionNumberView(context)
@@ -217,7 +217,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
 
     private fun card(item: Item, kind: Char): View {
         val (hex, data) = ICONS[item.tag] ?: ICONS.getValue("جديد")
-        val key = c(hex)
+        val key = c(item.color ?: hex)
         var on = false
         var glow = 0f
         val blend = android.animation.ArgbEvaluator()

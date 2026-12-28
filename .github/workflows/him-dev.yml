@@ -9,7 +9,7 @@ on:
       title:
         description: "اسم التحديث"
       details:
-        description: "الإضافات: تاج;عنوان;وصف | ... (التاجز: جديد، بناء، باك إند، فرونت إند، إصلاح)"
+        description: "الإضافات: تاج;عنوان;وصف | ... (التاجز: جديد، بناء، باك إند، فرونت إند، إصلاح، أو تاج بلون: اسم#ff9500)"
 permissions:
   contents: write
 concurrency:
@@ -84,7 +84,11 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           title, note = os.environ.get("TITLE") or f"نسخة تجربة {n}", os.environ["NOTE"]
           items = []
-          for part in os.environ.get("DETAILS", "").split("|"):
+          # A push has no inputs, so the commit subject carries the same "تاج;عنوان;وصف | ..." format.
+          details = os.environ.get("DETAILS", "")
+          if not details and (";" in note or "؛" in note):
+              details = note
+          for part in details.split("|"):
               f = [x.strip() for x in part.replace("؛", ";").split(";")]
               if any(f):
                   if len(f) == 1: f = ["جديد", f[0]]

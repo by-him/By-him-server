@@ -118,7 +118,7 @@ class IntroView(context: Context) : View(context) {
         val j = if (raw.startsWith("{")) org.json.JSONObject(raw) else null
         val rows = raw.split('\n', '|').map { it.trim() }.filter { it.isNotEmpty() }
         val list = j?.getJSONArray("items")
-        val items = if (list != null) List(list.length()) { list.getJSONObject(it).let { o -> o.optString("tag") to o.optString("title") } }
+        val items = if (list != null) List(list.length()) { list.getJSONObject(it).let { o -> parseTag(o.optString("tag")).first to o.optString("title") } }
             else rows.drop(1).map { "" to it }
         val shown = items.filter { it.second.isNotBlank() }.take(3)
         shown.map { it.first.ifBlank { "جديد" } to it.second }.ifEmpty { null }

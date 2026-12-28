@@ -23,3 +23,11 @@ object UpdateLogic {
         return uri.scheme == "https" && !uri.host.isNullOrEmpty() && uri.userInfo == null
     }
 }
+
+/** "تاج" or "تاج#ff9500" from the release notes: the label to show and the custom colour, if any. */
+fun parseTag(raw: String): Pair<String, String?> {
+    val color = Regex("#[0-9a-fA-F]{6}\\s*$").find(raw)
+    val name = raw.substring(0, color?.range?.first ?: raw.length).trim()
+        .replace("اند", "إند").replace("اصلاح", "إصلاح")
+    return name.ifEmpty { "جديد" } to color?.value?.trim()
+}

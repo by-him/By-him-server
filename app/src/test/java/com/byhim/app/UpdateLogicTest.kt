@@ -11,4 +11,8 @@ class UpdateLogicTest {
         assertFalse(UpdateLogic.isForced(102, 101))
         assertFalse(UpdateLogic.isForced(1, 0))
     }
+    @Test fun tagKeepsItsColour() {
+        assertTrue(parseTag("عرض#ff9500") == ("عرض" to "#ff9500"))
+        assertTrue(parseTag(" اصلاح ") == ("إصلاح" to null))
+    }
 }

@@ -169,7 +169,8 @@ class UpdateView(context: Context) : FrameLayout(context) {
             val lines = changelog.split("\n").filter { it.isNotBlank() }
             val list = json?.optJSONArray("items")?.let { a ->
                 (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-                    .map { UpdatePage.Item(tag(it.optString("tag")), it.optString("title"), it.optString("text")) }
+                    .map { parseTag(it.optString("tag")).let { (name, color) ->
+                        UpdatePage.Item(name, it.optString("title"), it.optString("text"), color) } }
             } ?: lines.drop(1).map { UpdatePage.Item("جديد", it, "") }
             items = list.filter { it.title.isNotEmpty() }.ifEmpty { listOf(UpdatePage.Item("إصلاح", "تحسينات وإصلاحات", "")) }
             at = 0
@@ -211,9 +212,6 @@ class UpdateView(context: Context) : FrameLayout(context) {
             else -> 0
         })
     }
-
-    private fun tag(raw: String) = raw.trim().replace("اند", "إند").replace("اصلاح", "إصلاح")
-        .let { if (it in UpdatePage.ICONS) it else "جديد" }
 
     /** After an update: fade in, then drop the page in and melt the number. */
     private fun welcome(old: String) {
@@ -399,15 +397,16 @@ class UpdateView(context: Context) : FrameLayout(context) {
         private val chip = ink(13f, 700, Color.WHITE)
         private val clip = Path()
 
-        private fun block(s: String, p: TextPaint, width: Int) = StaticLayout.Builder.obtain(s, 0, s.length, p, width)
+        private fun block(s: String, p: TextPaint, width: Int, lines: Int) = StaticLayout.Builder.obtain(s, 0, s.length, p, width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setTextDirection(TextDirectionHeuristics.RTL)
-            .setLineSpacing(0f, 1.25f).build()
+            .setLineSpacing(0f, 1.25f)
+            .setMaxLines(lines).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
 
         override fun onDraw(cv: Canvas) {
             val it = item ?: return
             val w = width.toFloat(); val h = height.toFloat()
-            val (hex, data) = UpdatePage.ICONS.getValue(it.tag)
-            val key = Color.parseColor(hex)
+            val (hex, data) = UpdatePage.ICONS[it.tag] ?: UpdatePage.ICONS.getValue("جديد")
+            val key = Color.parseColor(it.color ?: hex)
             clip.rewind()
             clip.addRoundRect(0f, 0f, w, h, 34 * d, 34 * d, Path.Direction.CW)
             cv.clipPath(clip)
@@ -421,15 +420,6 @@ class UpdateView(context: Context) : FrameLayout(context) {
             cv.drawCircle(w - 35 * d, 5 * d, 92 * d, paint)
             cv.drawCircle(15 * d, h + 25 * d, 52 * d, paint)
 
-            val icon = (resources.displayMetrics.heightPixels * .11f).coerceIn(48 * d, 88 * d)
-            cv.save()
-            cv.translate((w - icon) / 2, max(0f, (h - 110 * d - icon) / 2))
-            cv.scale(icon / 24, icon / 24)
-            paint.strokeWidth = 1.6f; paint.color = Color.parseColor("#16121f")
-            paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
-            cv.drawPath(PathParser.createPathFromPathData(data), paint)
-            cv.restore()
-
             paint.style = Paint.Style.FILL; paint.color = Color.parseColor("#16121f")
             val cw = chip.measureText(it.tag) + 28 * d
             cv.drawRoundRect(w - 20 * d - cw, 20 * d, w - 20 * d, 50 * d, 15 * d, 15 * d, paint)
@@ -437,13 +427,33 @@ class UpdateView(context: Context) : FrameLayout(context) {
             cv.drawText(it.tag, w - 20 * d - cw / 2, 39.5f * d, chip)
 
             val tw = (w - 48 * d).toInt().coerceAtLeast(1)
-            val t = block(it.title, head, tw)
-            val s = block(it.text, body, tw)
+            val t = block(it.title, head, tw, 3)
+            val words = block(it.text, body, tw, 4)
+            val textTop = h - 26 * d - max(words.height.toFloat(), 54 * d) - 6 * d - t.height
+
+            // A big outline above the text, clear of the chip,, running off the left edge.
+            val shape = PathParser.createPathFromPathData(data)
+            val bounds = RectF().also { r -> shape.computeBounds(r, true) }
+            val top = 14 * d
+            val room = textTop - 16 * d - top
+            if (room > 40 * d) {
+                val scale = min(w * .68f / bounds.width(), room / bounds.height())
+                cv.save()
+                cv.translate(-bounds.width() * scale * .12f, top + (room - bounds.height() * scale) / 2)
+                cv.scale(scale, scale)
+                cv.translate(-bounds.left, -bounds.top)
+                paint.style = Paint.Style.STROKE; paint.color = Color.parseColor("#16121f")
+                paint.strokeWidth = 7 * d / scale
+                paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+                cv.drawPath(shape, paint)
+                cv.restore()
+            }
+
             cv.save()
-            cv.translate(24 * d, h - 26 * d - max(s.height.toFloat(), 54 * d) - 6 * d - t.height)
+            cv.translate(24 * d, textTop)
             t.draw(cv)
             cv.translate(0f, t.height + 6 * d)
-            s.draw(cv)
+            words.draw(cv)
             cv.restore()
             if (shade > 0) cv.drawColor(Color.argb((shade * 255).toInt(), 0, 0, 0))
         }
