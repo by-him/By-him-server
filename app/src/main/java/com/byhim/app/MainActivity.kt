@@ -38,6 +38,7 @@ class MainActivity : Activity() {
         updateManager.onVisibility = { open -> intro.visibility = if (open) View.INVISIBLE else View.VISIBLE }
 
         updateManager.isBlocked = { welcome != null }
+        intro.onCheck = { updateManager.checkNow { intro.checked(it) } }
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
         showUpdated()
         if (state == null) updateFromNotification(intent)

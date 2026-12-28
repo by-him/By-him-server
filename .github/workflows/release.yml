@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       details:
-        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، شكل، داخلي، إصلاح)"
+        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، بناء، باك إند، فرونت إند، إصلاح)"
         required: false
         type: string
       channel:

@@ -8,6 +8,8 @@ on:
         description: "رقم التحديث (مثلاً 1.2)"
       title:
         description: "اسم التحديث"
+      details:
+        description: "الإضافات: تاج;عنوان;وصف | ... (التاجز: جديد، بناء، باك إند، فرونت إند، إصلاح)"
 permissions:
   contents: write
 concurrency:
@@ -66,6 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           TITLE: ${{ inputs.title }}
+          DETAILS: ${{ inputs.details }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/dev"
@@ -80,10 +83,18 @@ jobs:
           n = int(os.environ["GITHUB_RUN_NUMBER"])
           repo = os.environ["GITHUB_REPOSITORY"]
           title, note = os.environ.get("TITLE") or f"نسخة تجربة {n}", os.environ["NOTE"]
+          items = []
+          for part in os.environ.get("DETAILS", "").split("|"):
+              f = [x.strip() for x in part.replace("؛", ";").split(";")]
+              if any(f):
+                  if len(f) == 1: f = ["جديد", f[0]]
+                  f += [""]
+                  items.append({"tag": f[0], "title": f[1], "text": f[2], "image": ""})
+          items = items or [{"tag": "إصلاح", "title": note, "text": "", "image": ""}]
           json.dump({"versionCode": n, "minVersionCode": 0, "versionName": os.environ.get("VERSION") or f"0.{n}",
               "date": __import__("time").strftime("%Y-%m-%d"),
-              "changelog": title + "\n" + note, "title": title, "intro": "", "image": "",
-              "items": [{"tag": "داخلي", "title": note, "text": "", "image": ""}],
+              "changelog": "\n".join([title] + [i["title"] for i in items]), "title": title, "intro": "", "image": "",
+              "items": items,
               "apkUrl": f"https://github.com/{repo}/releases/download/him-dev/HimDev-v{n}.apk",
               "sha256": os.environ["SHA"]}, open(sys.argv[1], "w"), ensure_ascii=False, indent=2)
           PY

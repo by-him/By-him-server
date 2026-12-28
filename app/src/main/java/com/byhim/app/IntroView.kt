@@ -78,7 +78,27 @@ class IntroView(context: Context) : View(context) {
 
     /** تفاصيل آخر تحديث متثبت: السطر الأول للعنوان والتاريخ، وبعده الإضافات. */
     private var installed = ""
+    private var noteColors = listOf<Int>()
     private var notes: String? = readNotes()
+    var onCheck: () -> Unit = {}
+    private var checking = false
+    private var checkLabel = "دوّر على تحديث"
+    private val spin = object : Runnable {
+        override fun run() { if (checking) { scatter(10f); invalidate(); postDelayed(this, 700) } }
+    }
+
+    private fun check() {
+        if (checking) return
+        checking = true; checkLabel = "بيدوّر…"; post(spin)
+        onCheck()
+    }
+
+    fun checked(result: Int) {
+        checking = false; removeCallbacks(spin)
+        checkLabel = if (result < 0) "مفيش نت، جرّب تاني" else "دوّر على تحديث"
+        if (result == 0 && !done && i == pages.size - 1) setDone(true)
+        invalidate()
+    }
     private var lift = 0f
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -90,23 +110,25 @@ class IntroView(context: Context) : View(context) {
         val j = if (raw.startsWith("{")) org.json.JSONObject(raw) else null
         val rows = raw.split('\n', '|').map { it.trim() }.filter { it.isNotEmpty() }
         val list = j?.getJSONArray("items")
-        val title = j?.optString("title") ?: rows.first()
-        val items = if (list != null) List(list.length()) { list.getJSONObject(it).optString("title") } else rows.drop(1)
-        val months = "يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر".split(' ')
-        val day = java.util.Calendar.getInstance()
-        val published = j?.optString("date").orEmpty().split('-').mapNotNull { it.toIntOrNull() }
-        if (published.size == 3) day.set(published[0], published[1] - 1, published[2]) else day.timeInMillis = info.lastUpdateTime
-        val date = "${day.get(java.util.Calendar.DAY_OF_MONTH)} ${months[day.get(java.util.Calendar.MONTH)]} ${day.get(java.util.Calendar.YEAR)}"
-        fun short(s: String) = if (s.length > 38) s.take(37) + "…" else s
-        val shown = items.filter { it.isNotBlank() }
-        (listOf("${short(title)}  ·  $date") + shown.take(3).map { "• " + short(it) } +
-            listOfNotNull(if (shown.size > 3) "وكمان ${shown.size - 3} تغييرات" else null)).joinToString("\n")
+        val items = if (list != null) List(list.length()) { list.getJSONObject(it).let { o -> o.optString("tag") to o.optString("title") } }
+            else rows.drop(1).map { "" to it }
+        val shown = items.filter { it.second.isNotBlank() }.take(3)
+        noteColors = shown.map {
+            when (it.first.replace("اند", "إند")) {
+                "بناء" -> 0xFFFFD60A.toInt()
+                "باك إند" -> 0xFFFF453A.toInt()
+                "فرونت إند" -> 0xFF0A84FF.toInt()
+                "إصلاح" -> Color.WHITE
+                else -> 0xFF30D158.toInt()
+            }
+        }
+        shown.joinToString("\n") { "●  " + if (it.second.length > 34) it.second.take(33) + "…" else it.second }.ifEmpty { null }
     }.getOrNull()
 
     private fun showsNotes(n: Int) = n == pages.size - 1 && notes != null
 
-    private fun titleA(n: Int) = if (showsNotes(n)) "آخر تحديث" else if (n == pages.size) "لسه التطبيق" else pages[n].a
-    private fun titleB(n: Int) = if (showsNotes(n)) installed else if (n == pages.size) "في البناء" else pages[n].b
+    private fun titleA(n: Int) = if (showsNotes(n)) "آخر" else if (n == pages.size) "لسه التطبيق" else pages[n].a
+    private fun titleB(n: Int) = if (showsNotes(n)) "تحديث" else if (n == pages.size) "في البناء" else pages[n].b
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
@@ -125,8 +147,19 @@ class IntroView(context: Context) : View(context) {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
-            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt())
-                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
+            var styled: CharSequence = body
+            if (showsNotes(n)) {
+                tp.shader = null; tp.color = Color.WHITE
+                val text = android.text.SpannableString(body)
+                var from = 0
+                noteColors.forEach { c ->
+                    val dot = body.indexOf('●', from)
+                    if (dot >= 0) { text.setSpan(android.text.style.ForegroundColorSpan(c), dot, dot + 1, 0); from = dot + 1 }
+                }
+                styled = text
+            }
+            tp to StaticLayout.Builder.obtain(styled, 0, styled.length, tp, (w - 66).toInt())
+                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, if (showsNotes(n)) 1.7f else 1.3f).build()
         }
     }
 
@@ -134,6 +167,16 @@ class IntroView(context: Context) : View(context) {
         val bw = w.toInt(); val bh = (h * .6f).toInt()
         val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        if (n == pages.size - 1 && installed.isNotEmpty()) { // النقط ترسم رقم النسخة الحالية
+            val tp = textPaint(700).apply { color = Color.WHITE; textSize = 100f; textAlign = Paint.Align.CENTER }
+            tp.textSize = min(100f * bw * .8f / max(1f, tp.measureText(installed)), bh * .45f)
+            c.drawText(installed, bw / 2f, bh * .57f - (tp.ascent() + tp.descent()) / 2, tp)
+            val px = IntArray(bw * bh); bmp.getPixels(px, 0, bw, 0, 0, bw, bh); bmp.recycle()
+            val out = ArrayList<PointF>()
+            for (y in 0 until bh step 3) for (x in 0 until bw step 3) if (px[y * bw + x] ushr 24 > 128) out.add(PointF(x.toFloat(), y.toFloat()))
+            out.shuffle()
+            return out
+        }
         val k = min(bw * .74f, bh * .62f) / 100
         c.translate(bw / 2f, bh * .57f); c.scale(k, k)
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -440,7 +483,7 @@ class IntroView(context: Context) : View(context) {
                 paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
                 semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
                 semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
-                if (i == pages.size - 1) c.drawText("يلا نبدأ", r.centerX(), y + 5, semi)
+                if (i == pages.size - 1) c.drawText(checkLabel, r.centerX(), y + 5, semi)
                 else {
                     val tx = r.centerX() + 10
                     c.drawText("التالي", tx, y + 5, semi)
@@ -511,7 +554,7 @@ class IntroView(context: Context) : View(context) {
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
-                    if (i < pages.size - 1) go(i + 1) else setDone(true)
+                    if (i < pages.size - 1) go(i + 1) else check()
                 } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }

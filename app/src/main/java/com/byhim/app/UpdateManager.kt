@@ -231,6 +231,20 @@ class UpdateManager(private val activity: Activity) {
             j.getString("apkUrl"), j.getString("sha256"), j.getInt("minVersionCode"))
     }.getOrNull()?.takeIf { UpdateLogic.isForced(currentVersionCode(), it.minVersionCode) }
 
+    /** The intro button: 1 = update found (the message opens), 0 = up to date, -1 = offline. */
+    fun checkNow(done: (Int) -> Unit) {
+        skippedVersion = 0
+        executor.execute {
+            cache.clear()
+            val found = runCatching { latest() }.getOrNull()
+            main.post {
+                val result = if (found == null) -1 else if (found.versionCode > currentVersionCode()) 1 else 0
+                if (result == 1) checkForUpdate()
+                done(result)
+            }
+        }
+    }
+
     fun checkForUpdate() {
         // An open optional screen keeps checking, so a forced release still reaches it.
         val open = view
@@ -390,6 +404,7 @@ class UpdateManager(private val activity: Activity) {
     fun onBack(): Boolean {
         val screen = view ?: return false
         if (forced) return false // leaves the app; the screen is there again on return
+        if (screen.state == UpdateView.State.DOWNLOADING) cancelDownload()
         if (screen.state == UpdateView.State.AVAILABLE || screen.state == UpdateView.State.READY ||
             screen.state == UpdateView.State.FAILED || screen.state == UpdateView.State.PERMISSION) dismiss()
         return true
