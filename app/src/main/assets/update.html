@@ -68,7 +68,7 @@ button:active{transform:scale(.98)}
 @keyframes sweep{from{background-position:100% 0}to{background-position:-60% 0}}
 #next ul{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 12px 0}
 #next li{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:14px;margin:0;padding:18px;border-radius:30px;background:linear-gradient(160deg,color-mix(in srgb,var(--k) 24%,#1c1c1e),#1c1c1e 75%)}
-#next li:first-child,#next li:last-child,#next li:nth-child(even):nth-last-child(2){grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;border-radius:999px;padding:16px 22px}
+#next li.strip{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;border-radius:999px;padding:16px 22px}
 #next li svg{width:32px;height:32px}
 .hero{box-sizing:border-box;text-align:center;padding:calc(env(safe-area-inset-top) + 44px) 28px 30px}
 .hero span{font-size:13px;padding:5px 16px;border-radius:20px;background:#ffffff1f;box-shadow:inset 0 0 0 1px #ffffff33}
@@ -140,6 +140,7 @@ button:active{transform:scale(.98)}
 @keyframes numIn{from{opacity:0;transform:translateY(-46px) scale(.72);filter:blur(12px)}}
 .go .num{animation:numDrop .9s cubic-bezier(.3,1.35,.5,1) 1.05s both}
 @keyframes numDrop{from{opacity:0;transform:translateY(-150px)}35%{opacity:1}}
+#next li.tall{grid-column:1/-1;min-height:180px}
 </style></head><body><main>
 <div class="app" aria-hidden="true"><b>BY HIM</b><i></i><i></i><i></i></div>
 <button id="open">افتح الرسالة تاني</button><div id="dim"></div>
@@ -156,9 +157,11 @@ button:active{transform:scale(.98)}
 #next li.lit{background:var(--k);color:#12101a}
 #next li.lit svg{stroke:#12101a}
 #next li.lit span{color:#12101ad9}
+#next li.tall{grid-column:1/-1;min-height:180px}
 </style><style>
 #cover{position:absolute;inset:0;z-index:9;background:#000;opacity:0;pointer-events:none;transition:opacity .45s}
 #cover.on{opacity:1;pointer-events:auto}
+#next li.tall{grid-column:1/-1;min-height:180px}
 </style><style>
 @property --p{syntax:'<percentage>';inherits:true;initial-value:100%}
 #dl,#dl[data-s]{display:flex;gap:0;width:100%;height:62px;line-height:62px;padding:0;border:0;border-radius:31px;overflow:hidden;color:#fff;background:#6c4ce6;box-shadow:none;transition:transform .15s}
@@ -168,6 +171,7 @@ button:active{transform:scale(.98)}
 #dl::after{background-position:right center}
 #dl[data-s=load]{transition:--p .2s linear;background:linear-gradient(to left,#6c4ce6 var(--p),#2a1f55 var(--p))}
 #dl[data-s=busy]{background:#2a1f55}
+#next li.tall{grid-column:1/-1;min-height:180px}
 </style><style>@font-face{font-family:'Readex Pro';src:url(file:///android_res/font/readex.ttf)}html,body,main{background:transparent}.app,#open,#cover{display:none}.go #next{background:#000}.need #top s{display:none}.num path{fill:#fff;stroke:#fff;stroke-width:2;stroke-linejoin:round}.wait .fx,.wait .num{animation-play-state:paused!important}</style><script>
 const $=s=>document.querySelector(s),m=$('main'),sh=$('#sheet'),dl=$('#dl'),card=$('#card'),under=$('#under');
 const I=p=>`<path d="${p}"/>`;
@@ -228,7 +232,11 @@ ITEMS=(j.items||[]).filter(x=>x.title);if(!ITEMS.length)ITEMS=[{tag:'إصلاح'
 $('#top h1').textContent='الجديد في '+s.version;$('.about h2').textContent=j.title||'تحديث جديد';$('.about p').textContent=j.intro||'';
 const ul=$('#next ul');ul.replaceChildren(...ITEMS.map((x,i)=>{const[n,col,ic]=tag(x.tag),li=el('li'),box=el('div');li.className='fx';li.style.cssText=`--d:${i+2};--k:${col}`;
 li.innerHTML=`<svg viewBox="0 0 24 24">${ic}</svg>`;box.append(el('b',x.title),el('span',x.text||n));li.append(box);return li}));
-number(s.from||s.version);
+const P=[['S','T'],['TS','ST'],['GGS','SGG'],['SGGS','GGSS'],['SGGGG','GGSGG'],['SGGSGG','GGSSGG'],['SGGSGGS','GGSGGGG'],['SGGGGSGG','GGSGGSGG'],['SGGSGGSGG','GGGGSGGGG'],['SGGGGSGGGG','GGSGGSGGGG']];
+ const c=[...ul.children],v=Number(String(s.version).replace(/[^0-9]/g,''))%2;
+ const p=(P[c.length-1]||[])[v]||'SGG'.repeat(c.length).slice(0,c.length).replace(/G$/,'S').replace(/SGS$/,'SSS');
+ c.forEach((li,i)=>li.classList.add(...(p[i]==='S'?['strip']:p[i]==='T'?['tall']:[])));
+ number(s.from||s.version);
 if(s.from){melting=true;$('.about').classList.add('wide');m.classList.add('wait');page();$('.about h2').textContent='بنحدّث…';$('.about p').textContent=`من ${s.from} إلى ${s.version}`;button('ثواني…','busy',D.version);
 window.start=()=>{m.classList.remove('wait');document.querySelectorAll('#next li').forEach((c,i)=>setTimeout(()=>c.classList.add('lit'),1200+i*450));
 melt(s.from,s.version,()=>{$('.about h2').textContent='أهلاً في '+s.version;$('.about p').textContent=`اتحدّثت من ${s.from} إلى ${s.version}، وكل حاجة جاهزة.`;button('ادخل التطبيق','',D.version);finished=true})}}}
