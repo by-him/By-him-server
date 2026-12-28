@@ -211,32 +211,20 @@ class UpdatePage(context: Context) : FrameLayout(context) {
     fun items(items: List<Item>, version: String) {
         list.removeAllViews(); cards.clear()
         list.clipChildren = false; list.clipToPadding = false
-        // Short cards sit side by side, long ones take the whole row. A lone half widens.
-        val n = items.size
-        val pattern = CharArray(n) { 'S' }
-        var k = 0
-        fun short(x: Item) = x.title.length <= 18 && x.text.length <= 40
-        while (k < n) {
-            if (k + 1 < n && short(items[k]) && short(items[k + 1])) {
-                pattern[k] = 'G'; pattern[k + 1] = 'G'; k += 2
-            } else { if (n == 1) pattern[k] = 'B'; k++ }
-        }
-        val stretch = if (n <= 3) 1f else 0f
-        var row: LinearLayout? = null
-        items.forEachIndexed { i, item ->
-            val card = card(item, pattern[i])
-            val open = row
-            if (pattern[i] != 'G') {
-                list.addView(card, LinearLayout.LayoutParams(-1, -2, stretch).apply { bottomMargin = px(12f) })
-            } else if (open == null) {
-                row = LinearLayout(context).also {
-                    it.clipChildren = false; it.clipToPadding = false; it.isBaselineAligned = false
-                    list.addView(it, LinearLayout.LayoutParams(-1, -2, stretch).apply { bottomMargin = px(12f) })
-                    it.addView(card, LinearLayout.LayoutParams(0, -1, 1f))
-                }
+        // A lone card is a big one; otherwise flexRows decides who shares a row.
+        val stretch = if (items.size <= 3) 1f else 0f
+        flexRows(items.map { it.title to it.text }).forEach { cells ->
+            val params = LinearLayout.LayoutParams(-1, -2, stretch).apply { bottomMargin = px(12f) }
+            if (cells.size == 1) {
+                list.addView(card(items[cells[0].index], if (items.size == 1) 'B' else 'S'), params)
             } else {
-                open.addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = px(12f) })
-                row = null
+                val row = LinearLayout(context)
+                row.clipChildren = false; row.clipToPadding = false; row.isBaselineAligned = false
+                list.addView(row, params)
+                cells.forEachIndexed { n, cell ->
+                    row.addView(card(items[cell.index], 'G'),
+                        LinearLayout.LayoutParams(0, -1, cell.grow).apply { if (n > 0) marginStart = px(12f) })
+                }
             }
         }
     }
@@ -315,7 +303,8 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             }
             // Giant hollow icon, running off the left edge.
             val space = if (strip) r.height() else title.top.toFloat()
-            val size = if (strip) min(r.width() * .58f, r.height() * 1.1f) else min(r.width() * .92f, space * .96f)
+            // In a strip the icon stays inside the side padding, so it never reaches the words.
+            val size = if (strip) min((r.width() * .46f - dp(16f)) / .78f, r.height() * 1.05f) else min(r.width() * .92f, space * .96f)
             val scale = size / 24f
             cv.translate(r.left - size * .12f, r.top + (space - size) / 2)
             cv.scale(scale, scale)

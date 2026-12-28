@@ -15,4 +15,12 @@ class UpdateLogicTest {
         assertTrue(parseTag("عرض#ff9500") == ("عرض" to "#ff9500"))
         assertTrue(parseTag(" اصلاح ") == ("إصلاح" to null))
     }
+    @Test fun cardsFlowLikeFlex() {
+        val short = "a" to "b"
+        val medium = "a" to "b".repeat(50)
+        val long = "a" to "b".repeat(90)
+        assertTrue(flexRows(listOf(short, long, short)).map { row -> row.map { it.index } } == listOf(listOf(0, 2), listOf(1)))
+        assertTrue(flexRows(listOf(medium, short)).single().map { it.grow } == listOf(1.35f, 1f))
+        assertTrue(flexRows(listOf(medium, medium)).size == 2)
+    }
 }
