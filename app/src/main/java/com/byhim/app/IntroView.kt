@@ -78,7 +78,7 @@ class IntroView(context: Context) : View(context) {
 
     /** تفاصيل آخر تحديث متثبت: السطر الأول للعنوان والتاريخ، وبعده الإضافات. */
     private var installed = ""
-    private var notes: String? = readNotes()
+    private var notes: List<Pair<String, String>>? = readNotes()
     var onCheck: () -> Unit = {}
     private var checking = false
     private var checkLabel = "دوّر على تحديث"
@@ -110,7 +110,7 @@ class IntroView(context: Context) : View(context) {
     }
     private var lift = 0f
 
-    private fun readNotes(): String? = runCatching {
+    private fun readNotes(): List<Pair<String, String>>? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         installed = info.versionName.orEmpty()
         @Suppress("DEPRECATION") val code = info.versionCode
