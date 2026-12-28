@@ -68,7 +68,7 @@ button:active{transform:scale(.98)}
 @keyframes sweep{from{background-position:100% 0}to{background-position:-60% 0}}
 #next ul{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 12px 0}
 #next li{flex-direction:column;align-items:flex-start;justify-content:space-between;gap:14px;margin:0;padding:18px;border-radius:30px;background:linear-gradient(160deg,color-mix(in srgb,var(--k) 24%,#1c1c1e),#1c1c1e 75%)}
-#next li:first-child,#next li:last-child{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;border-radius:999px;padding:16px 22px}
+#next li:first-child,#next li:last-child,#next li:nth-child(even):nth-last-child(2){grid-column:1/-1;flex-direction:row;align-items:center;justify-content:flex-start;border-radius:999px;padding:16px 22px}
 #next li svg{width:32px;height:32px}
 .hero{box-sizing:border-box;text-align:center;padding:calc(env(safe-area-inset-top) + 44px) 28px 30px}
 .hero span{font-size:13px;padding:5px 16px;border-radius:20px;background:#ffffff1f;box-shadow:inset 0 0 0 1px #ffffff33}
@@ -104,6 +104,8 @@ button:active{transform:scale(.98)}
 .hero span{left:60px;right:auto;top:calc(env(safe-area-inset-top) + 23px)}
 .hero .about{position:absolute;top:calc(env(safe-area-inset-top) + 18px);right:18px;width:56%;margin:0;text-align:right}
 .about::after{display:none}
+.hero .about.wide{width:auto;left:96px}
+.hero .about.wide p{white-space:nowrap;font-size:clamp(9px,3vw,12px)}
 #next .about h2,.hero .about p{margin:0;max-width:none;text-align:right;border-right:3px solid #fff;padding-right:10px}
 #next .about h2{font-size:18px;line-height:1.5}
 .hero .about p{margin-top:8px;font-size:12px;line-height:1.7;color:#ffffffc7;border-right-color:#ffffff59}
@@ -227,7 +229,7 @@ $('#top h1').textContent='الجديد في '+s.version;$('.about h2').textConte
 const ul=$('#next ul');ul.replaceChildren(...ITEMS.map((x,i)=>{const[n,col,ic]=tag(x.tag),li=el('li'),box=el('div');li.className='fx';li.style.cssText=`--d:${i+2};--k:${col}`;
 li.innerHTML=`<svg viewBox="0 0 24 24">${ic}</svg>`;box.append(el('b',x.title),el('span',x.text||n));li.append(box);return li}));
 number(s.from||s.version);
-if(s.from){melting=true;m.classList.add('wait');page();$('.about h2').textContent='بنحدّث…';$('.about p').textContent=`من ${s.from} إلى ${s.version}`;button('ثواني…','busy',D.version);
+if(s.from){melting=true;$('.about').classList.add('wide');m.classList.add('wait');page();$('.about h2').textContent='بنحدّث…';$('.about p').textContent=`من ${s.from} إلى ${s.version}`;button('ثواني…','busy',D.version);
 window.start=()=>{m.classList.remove('wait');document.querySelectorAll('#next li').forEach((c,i)=>setTimeout(()=>c.classList.add('lit'),1200+i*450));
 melt(s.from,s.version,()=>{$('.about h2').textContent='أهلاً في '+s.version;$('.about p').textContent=`اتحدّثت من ${s.from} إلى ${s.version}، وكل حاجة جاهزة.`;button('ادخل التطبيق','',D.version);finished=true})}}}
 if(melting)return;
