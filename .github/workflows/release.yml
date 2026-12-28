@@ -21,11 +21,6 @@ on:
         description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، بناء، باك إند، فرونت إند، إصلاح)"
         required: false
         type: string
-      channel:
-        description: "test: تنزّله يدوي وتجرّبه قبل الطلبة"
-        type: choice
-        options: [test, all]
-        default: test
       min_version:
         description: "أقل versionCode مسموح (سيبه فاضي لو التحديث اختياري)"
         type: string
@@ -283,7 +278,7 @@ jobs:
         shell: bash
         env:
           SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
-          CHANNEL: ${{ inputs.channel || 'test' }}
+          CHANNEL: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'test' }}
         run: |
           set -euo pipefail
           if [[ -z "$SITE_TOKEN" ]]; then
@@ -315,7 +310,7 @@ jobs:
 
       # Phones read the "latest" release, so it changes only after the site is updated.
       - name: Make the release visible to students
-        if: inputs.channel == 'all'
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -328,7 +323,7 @@ jobs:
           exit 1
 
       - name: Send push notification
-        if: inputs.channel == 'all'
+        if: github.event_name == 'workflow_dispatch'
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           TITLE: ${{ inputs.title }}
