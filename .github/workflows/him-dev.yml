@@ -3,6 +3,13 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "رقم التحديث (مثلاً 1.2)"
+      title:
+        description: "اسم التحديث"
+      details:
+        description: "الإضافات: تاج;عنوان;وصف | ... (التاجز: جديد، بناء، باك إند، فرونت إند، إصلاح)"
 permissions:
   contents: write
 concurrency:
@@ -11,12 +18,12 @@ jobs:
   dev:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with: { distribution: temurin, java-version: "17" }
-      - uses: android-actions/setup-android@v4
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Add the dev package to the Firebase config
         run: |
@@ -34,21 +41,34 @@ jobs:
 
       - name: Build signed HIM DEV APK
         env:
+          VERSION: ${{ inputs.version }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # Phones silently ignore an update whose name has spaces or Arabic characters.
+          if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,31}$ ]]; then
+            echo "::error::Version must be like 1.2 (English letters and digits, no spaces)"
+            exit 1
+          fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
-          bash ./gradlew --no-daemon assembleRelease -PhimDev \
-            -PreleaseVersionCode=$GITHUB_RUN_NUMBER -PreleaseVersionName=0.$GITHUB_RUN_NUMBER
+          bash ./gradlew --no-daemon testDebugUnitTest assembleRelease -PhimDev \
+            -PreleaseVersionCode=$GITHUB_RUN_NUMBER "-PreleaseVersionName=${VERSION:-0.$GITHUB_RUN_NUMBER}"
           rm -f "$RUNNER_TEMP/key.p12"
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p12"
 
       - name: Publish to the dev channel
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          TITLE: ${{ inputs.title }}
+          DETAILS: ${{ inputs.details }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/dev"
@@ -62,10 +82,19 @@ jobs:
           import json, os, sys
           n = int(os.environ["GITHUB_RUN_NUMBER"])
           repo = os.environ["GITHUB_REPOSITORY"]
-          title, note = f"نسخة تجربة {n}", os.environ["NOTE"]
-          json.dump({"versionCode": n, "minVersionCode": 0, "versionName": f"0.{n}",
-              "changelog": title + "\n" + note, "title": title, "intro": "", "image": "",
-              "items": [{"tag": "داخلي", "title": note, "text": "", "image": ""}],
+          title, note = os.environ.get("TITLE") or f"نسخة تجربة {n}", os.environ["NOTE"]
+          items = []
+          for part in os.environ.get("DETAILS", "").split("|"):
+              f = [x.strip() for x in part.replace("؛", ";").split(";")]
+              if any(f):
+                  if len(f) == 1: f = ["جديد", f[0]]
+                  f += [""]
+                  items.append({"tag": f[0], "title": f[1], "text": f[2], "image": ""})
+          items = items or [{"tag": "إصلاح", "title": note, "text": "", "image": ""}]
+          json.dump({"versionCode": n, "minVersionCode": 0, "versionName": os.environ.get("VERSION") or f"0.{n}",
+              "date": __import__("time").strftime("%Y-%m-%d"),
+              "changelog": "\n".join([title] + [i["title"] for i in items]), "title": title, "intro": "", "image": "",
+              "items": items,
               "apkUrl": f"https://github.com/{repo}/releases/download/him-dev/HimDev-v{n}.apk",
               "sha256": os.environ["SHA"]}, open(sys.argv[1], "w"), ensure_ascii=False, indent=2)
           PY
@@ -86,7 +115,7 @@ jobs:
             [[ "$LIVE" == "$GITHUB_RUN_NUMBER" ]] && break
             sleep 10
           done
-          pip install -q google-auth requests
+          pip install -q google-auth==2.62.1 requests==2.34.2
           python3 - <<'PY'
           import json, os
           from google.oauth2 import service_account
@@ -99,6 +128,7 @@ jobs:
               f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
               json={"message": {"topic": "dev",
                   "notification": {"title": f"BY HIM 0.{n} جاهز", "body": f"نسخة تجربة {n}"},
+                  "data": {"update": "1"},
                   "android": {"priority": "HIGH", "notification": {"tag": "byhim-update", "channel_id": "updates"}}}})
           r.raise_for_status()
           PY

@@ -31,10 +31,12 @@ class PushService : FirebaseMessagingService() {
         val body = message.notification?.body ?: message.data["body"] ?: return
         if (message.notification?.tag == "byhim-update") UpdateManager.onUpdatePush?.invoke()
         createChannel(this)
+        val isUpdate = message.notification?.tag == "byhim-update"
+        val target = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        if (isUpdate) target.putExtra("update", "1")
         val open = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE
+            this, if (isUpdate) 1 else 0, target,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val wanted = message.notification?.channelId ?: message.data["channel"]
         val builder = Notification.Builder(this, wanted?.takeIf { it in CHANNELS } ?: "news")
@@ -48,10 +50,8 @@ class PushService : FirebaseMessagingService() {
             .setContentIntent(open)
             .setAutoCancel(true)
         val image = message.notification?.imageUrl?.toString() ?: message.data["image"]
-        if (image != null && image.startsWith("https://")) runCatching {
-            val link = java.net.URL(image).openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
-            val bitmap = link.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it) }
-            if (bitmap != null) builder.setStyle(Notification.BigPictureStyle().bigPicture(bitmap).setSummaryText(body))
+        if (image != null && image.startsWith("https://")) Images.load(image, 5000)?.let {
+            builder.setStyle(Notification.BigPictureStyle().bigPicture(it).setSummaryText(body))
         }
         val notification = builder.build()
         val tag = message.notification?.tag

@@ -27,19 +27,38 @@ import java.util.concurrent.Executors
 class UpdateManager(private val activity: Activity) {
     companion object {
         // The repo must stay public: phones read its releases without signing in.
-        val UPDATE_URLS = listOf(
+        val UPDATE_URLS = listOfNotNull(
             if (BuildConfig.HIM_DEV) "https://github.com/by-him/By-him-server/releases/download/him-dev/update.json"
-            else "https://github.com/by-him/By-him-server/releases/latest/download/update.json"
+            else "https://github.com/by-him/By-him-server/releases/latest/download/update.json",
+            "https://by-him-download-94px.vercel.app/app/update.json".takeUnless { BuildConfig.HIM_DEV }
         )
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
         private const val PREF_SHA = "download_sha"
-        private const val CHECK_EVERY_MS = 10_000L
+        private const val CHECK_EVERY_MS = 30 * 60_000L
         private const val BACKUP_EVERY_MS = 15 * 60_000L
 
         /** Set while the app is open: an update push checks at once. */
         @Volatile var onUpdatePush: (() -> Unit)? = null
         private const val PREF_FORCED = "forced_release"
+        private const val MAX_METADATA_BYTES = 256 * 1024
+
+        fun readJson(connection: HttpURLConnection): JSONObject {
+            val bytes = connection.inputStream.use { Downloads.readAtMost(it, MAX_METADATA_BYTES) }
+            return JSONObject(String(bytes, Charsets.UTF_8))
+        }
+
+        /** Throws on anything invalid; used by the screen and by the background job. */
+        fun parse(json: JSONObject): ReleaseInfo {
+            val code = UpdateLogic.wholeNumber(json.opt("versionCode"))
+            val min = if (json.has("minVersionCode")) UpdateLogic.wholeNumber(json.opt("minVersionCode")) else 0
+            val name = json.getString("versionName")
+            val url = json.getString("apkUrl")
+            val sha = json.getString("sha256")
+            require(UpdateLogic.isValid(code, name, url, sha, min)) { "invalid update metadata" }
+            val notes = if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات.")
+            return ReleaseInfo(code!!, name, notes, url, sha.lowercase(), min!!)
+        }
     }
 
     private var forced = false
@@ -62,6 +81,34 @@ class UpdateManager(private val activity: Activity) {
 
     /** Called when the update screen opens or closes. */
     var onVisibility: (Boolean) -> Unit = {}
+
+    /** Newer version name, or null when up to date. */
+    var onAvailable: (String?) -> Unit = {}
+
+    /** The intro page draws the update; null when there is nothing to show. */
+    var onShow: (UpdateView?) -> Unit = {}
+
+    /** Set by updateNow(): the next screen starts downloading by itself. */
+    private var startNow = false
+
+    fun updateNow() {
+        skippedVersion = 0
+        startNow = true
+        val screen = view
+        if (screen != null) begin(screen) else checkForUpdate()
+    }
+
+    private fun begin(screen: UpdateView) {
+        startNow = false
+        screen.openNow()
+        when (screen.state) {
+            UpdateView.State.AVAILABLE -> startDownload()
+            UpdateView.State.FAILED -> retry()
+            UpdateView.State.READY -> install()
+            UpdateView.State.PERMISSION -> openPermission()
+            else -> {}
+        }
+    }
 
     /** True while another full screen is on top; the update screen waits. */
     var isBlocked: () -> Boolean = { false }
@@ -136,14 +183,19 @@ class UpdateManager(private val activity: Activity) {
 
             override fun onActivityCreated(a: Activity, state: Bundle?) {}
             override fun onActivityStarted(a: Activity) {}
-            override fun onActivityStopped(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {
+                // Ask again when the student really left the app, not after a permission dialog.
+                if (a === activity) skippedVersion = 0
+            }
             override fun onActivitySaveInstanceState(a: Activity, state: Bundle) {}
         })
     }
 
     /** Waits while the update screen is open; dismiss() asks again. */
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || view != null || activity.isFinishing || activity.isDestroyed) return
+        if (Build.VERSION.SDK_INT < 33 || (view != null && view?.state != UpdateView.State.AVAILABLE) || activity.isFinishing || activity.isDestroyed) return
+        if (activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return
         activity.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
     }
 
@@ -179,24 +231,56 @@ class UpdateManager(private val activity: Activity) {
             j.getString("apkUrl"), j.getString("sha256"), j.getInt("minVersionCode"))
     }.getOrNull()?.takeIf { UpdateLogic.isForced(currentVersionCode(), it.minVersionCode) }
 
-    fun checkForUpdate() {
-        if (view != null || !checking.compareAndSet(false, true)) return // one check at a time
+    /** The intro button: 1 = update found (the message opens), 0 = up to date, -1 = offline. */
+    fun checkNow(done: (Int) -> Unit) {
+        skippedVersion = 0
         executor.execute {
+            cache.clear()
+            val found = runCatching { latest() }.getOrNull()
+            main.post {
+                val result = if (found == null) -1 else if (found.versionCode > currentVersionCode()) 1 else 0
+                if (result == 1) checkForUpdate()
+                done(result)
+            }
+        }
+    }
+
+    fun checkForUpdate() {
+        // An open optional screen keeps checking, so a forced release still reaches it.
+        val open = view
+        if (open != null && (forced || open.state != UpdateView.State.AVAILABLE)) return
+        if (!checking.compareAndSet(false, true)) return // one check at a time
+        executor.execute {
+            var offline = false
             try {
             val online = latest()
+            offline = online == null
             val found = online ?: savedForced() ?: return@execute
             if (online != null) rememberForced(online)
             if (found.versionCode <= currentVersionCode()) {
                 prefs.edit().remove(PREF_FORCED).apply()
+                // تفاصيل النسخة المتثبتة، عشان صفحة "آخر تحديث"
+                if (online != null && online.versionCode == currentVersionCode())
+                    prefs.edit().putString("notes_${online.versionCode}", online.changelog).apply()
+                main.post { onAvailable(null) }
                 apk.delete()
                 forgetDownload() // the installed version no longer needs its downloaded file
                 return@execute
             }
+            main.post { onAvailable(found.versionName) }
             if (found.versionCode == skippedVersion && currentVersionCode() >= found.minVersionCode) return@execute // postponed: do not hash the file again
             val ready = apk.exists() && runCatching { sha256(Uri.fromFile(apk)) }.getOrNull() == found.sha256
             main.post { show(found, ready) }
+            } catch (e: Exception) {
+                android.util.Log.w("BYHIM_UPDATE", "Update check crashed: ${e.message}")
             } finally {
                 checking.set(false)
+                main.post {
+                    if (startNow && offline && view == null && !activity.isFinishing) {
+                        Toast.makeText(activity, "مفيش اتصال، اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
+                    }
+                    startNow = false // nothing to start: do not start something later
+                }
             }
         }
     }
@@ -218,17 +302,7 @@ class UpdateManager(private val activity: Activity) {
                 old.info
             } else {
                 check(code in 200..299) { "HTTP $code" }
-                val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                ReleaseInfo(
-                    json.getInt("versionCode"),
-                    json.getString("versionName"),
-                    if (json.has("items")) json.toString() else json.optString("changelog", "يتضمن هذا الإصدار تحسينات وإصلاحات."),
-                    json.getString("apkUrl"),
-                    json.getString("sha256").lowercase(),
-                    json.optInt("minVersionCode")
-                ).also {
-                    require(it.apkUrl.startsWith("https://"))
-                    require(it.sha256.matches(Regex("[a-f0-9]{64}")))
+                parse(readJson(connection)).also {
                     cache[url] = Cached(connection.getHeaderField("ETag"), it, android.os.SystemClock.elapsedRealtime())
                 }
             }
@@ -249,18 +323,31 @@ class UpdateManager(private val activity: Activity) {
     } catch (_: Exception) { 0 }
 
     private fun show(found: ReleaseInfo, ready: Boolean) {
-        if (activity.isFinishing || activity.isDestroyed || view != null || isBlocked()) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        view?.let { open ->
+            if (open.state == UpdateView.State.AVAILABLE && UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)) {
+                forced = true
+                release = found
+                prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
+                open.required = true
+                open.toVersion = found.versionName
+                open.changelog = found.changelog
+                if (ready) open.state = UpdateView.State.READY
+            }
+            return
+        }
+        if (isBlocked()) return
         forced = UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)
         if (!forced && found.versionCode == skippedVersion) return
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
         val screen = UpdateView(activity)
+        screen.onCovered = { onVisibility(it) }
         screen.apply {
             required = forced
             toVersion = found.versionName
             changelog = found.changelog
             if (ready) state = UpdateView.State.READY
-            onOpened = { if (view === screen) onVisibility(true) }
             onPrimary = {
                 when (state) {
                     UpdateView.State.AVAILABLE -> startDownload()
@@ -273,7 +360,8 @@ class UpdateManager(private val activity: Activity) {
             onSecondary = { if (state == UpdateView.State.DOWNLOADING) cancelDownload() else dismiss() }
         }
         view = screen
-        activity.addContentView(screen, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        onShow(screen)
+        if (startNow) begin(screen)
     }
 
     /** Reads update.json again: a newer release may have replaced the one on screen. */
@@ -307,18 +395,23 @@ class UpdateManager(private val activity: Activity) {
         skippedVersion = release?.versionCode ?: 0
         view?.let { (it.parent as? ViewGroup)?.removeView(it) }
         view = null
+        onShow(null)
         onVisibility(false)
         askNotifications()
     }
 
-    /** Returns true when the update screen handled the back button. */
+    /** The update lives inside the intro page, so back behaves normally. */
     fun onBack(): Boolean {
         val screen = view ?: return false
-        if (screen.closeSheet()) return true
-        val busy = listOf(UpdateView.State.CHECKING, UpdateView.State.DOWNLOADING, UpdateView.State.VERIFYING, UpdateView.State.INSTALLING)
-        if (screen.state !in busy) dismiss()
+        if (forced) return false // leaves the app; the screen is there again on return
+        if (screen.state == UpdateView.State.DOWNLOADING) cancelDownload()
+        if (screen.state == UpdateView.State.AVAILABLE || screen.state == UpdateView.State.READY ||
+            screen.state == UpdateView.State.FAILED || screen.state == UpdateView.State.PERMISSION) dismiss()
         return true
     }
+
+    /** True while the update screen covers the intro. */
+    val isShowing get() = view != null
 
     /** Status of a saved download, or null if Android no longer has it. */
     private fun downloadStatus(id: Long): Int? =
@@ -355,7 +448,14 @@ class UpdateManager(private val activity: Activity) {
             }
             view?.apply { fraction = 0f; detail = "جارٍ الاتصال…"; state = UpdateView.State.DOWNLOADING }
             poll = object : Runnable {
-                override fun run() { pollOnce(target, this, mirror) }
+                override fun run() {
+                    try {
+                        pollOnce(target, this, mirror)
+                    } catch (e: Exception) {
+                        android.util.Log.w("BYHIM_UPDATE", "Download poll failed: ${e.message}")
+                        fail("التنزيل اتوقف")
+                    }
+                }
             }.also { main.post(it) }
         } catch (e: Exception) {
             fail("تعذر بدء التنزيل")
@@ -459,7 +559,11 @@ class UpdateManager(private val activity: Activity) {
     private fun install() {
         if (!apk.exists()) return fail("ملف التحديث مش موجود")
         // Only an update of this app may be installed, never a different package.
-        if (activity.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != activity.packageName) {
+        val archive = activity.packageManager.getPackageArchiveInfo(apk.path, 0)
+        @Suppress("DEPRECATION")
+        val archiveCode = archive?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else it.versionCode }
+        if (archive?.packageName != activity.packageName || archiveCode != release?.versionCode ||
+            (archiveCode ?: 0) <= currentVersionCode()) {
             apk.delete()
             forgetDownload()
             return fail("الملف مش سليم، جرّب تنزّله تاني")
