@@ -13,7 +13,7 @@ import kotlin.math.*
 
 private const val N = 120
 
-/** Native port of the version number in update.html: same outlines, same timing. */
+/** The big version number; melts from the old version into the new one. */
 class VersionNumberView(context: Context) : View(context) {
     private class Glyph(val contours: List<FloatArray>)
 

@@ -46,7 +46,7 @@ private fun View.label(s: String, size: Float, weight: Int, color: Int) = TextVi
     it.setLineSpacing(0f, 1.3f)
 }
 
-private val ICONS = mapOf(
+private val ICON_DATA = mapOf(
     "جديد" to ("#30d158" to "M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 16v5M16.5 18.5h5"),
     "بناء" to ("#ffd60a" to "M3 21h18M6 21V8h8v13M14 12h4v9M9 11h2M9 15h2"),
     "باك إند" to ("#ff453a" to "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h0M8 16.5h0"),
@@ -56,9 +56,10 @@ private val ICONS = mapOf(
 private val PATTERNS = listOf("S T", "GG TS", "GGS SGG", "SGGS GGSS", "SGGGG GGSGG", "SGGSGG GGSSGG",
     "SGGSGGS GGSGGGG", "SGGGGSGG GGSGGSGG", "SGGSGGSGG GGGGSGGGG", "SGGGGSGGGG GGSGGSGGGG")
 
-/** Native port of the #next page in update.html (hero, cards, button). */
+/** The update page: hero, cards and button. */
 class UpdatePage(context: Context) : FrameLayout(context) {
     class Item(val tag: String, val title: String, val text: String)
+    companion object { val ICONS: Map<String, Pair<String, String>> get() = ICON_DATA }
 
     val number = VersionNumberView(context)
     private val heading = label("", 18f, 700, Color.WHITE)
@@ -69,6 +70,11 @@ class UpdatePage(context: Context) : FrameLayout(context) {
     private val badge = label("", 17f, 700, Color.WHITE)
     val button = LinearLayout(context)
     private val hero = Hero()
+    private var bottomInset = 0
+    private var fill = 1f
+    private var working = false
+    private var fillAnimator: android.animation.ValueAnimator? = null
+    private var isWide = false
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -80,7 +86,21 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         addView(ScrollView(context).apply { addView(column) }, -1, -1)
 
         button.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        button.background = Fill { cv, r, p -> p.color = c("#6c4ce6"); cv.drawRoundRect(r, dp(31f), dp(31f), p) }
+        button.background = Fill { cv, r, p ->
+            p.color = c(if (working || fill < 1f) "#2a1f55" else "#6c4ce6")
+            cv.drawRoundRect(r, dp(31f), dp(31f), p)
+            if (!working && fill < 1f) {
+                cv.clipPath(Path().apply { addRoundRect(r, dp(31f), dp(31f), Path.Direction.CW) })
+                p.color = c("#6c4ce6")
+                cv.drawRect(r.right - r.width() * fill, r.top, r.right, r.bottom, p)
+            }
+        }
+        button.isClickable = true
+        button.setOnTouchListener { v, e ->
+            val down = e.actionMasked == android.view.MotionEvent.ACTION_DOWN || e.actionMasked == android.view.MotionEvent.ACTION_MOVE
+            v.scaleX = if (down) .98f else 1f; v.scaleY = v.scaleX
+            false
+        }
         action.gravity = Gravity.CENTER
         badge.gravity = Gravity.CENTER
         badge.textDirection = View.TEXT_DIRECTION_LTR
@@ -95,6 +115,69 @@ class UpdatePage(context: Context) : FrameLayout(context) {
 
     fun texts(title: String, body: String) { heading.text = title; intro.text = body }
     fun action(text: String, tag: String) { action.text = text; badge.text = tag }
+
+    fun progress(value: Float, busy: Boolean) {
+        working = busy
+        fillAnimator?.cancel()
+        // Glide forward while downloading; jump when the state changes.
+        if (value < 1f && value > fill) {
+            fillAnimator = android.animation.ValueAnimator.ofFloat(fill, value).apply {
+                duration = 200
+                addUpdateListener { fill = it.animatedValue as Float; button.background.invalidateSelf() }
+                start()
+            }
+        } else fill = value
+        button.background.invalidateSelf()
+    }
+
+    /** Full width headline, used by the screen shown after an update. */
+    fun wide() {
+        isWide = true
+        intro.maxLines = 1
+        intro.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,
+            (resources.displayMetrics.widthPixels / resources.displayMetrics.density * .03f).coerceIn(9f, 12f))
+        hero.requestLayout()
+    }
+
+    override fun onApplyWindowInsets(insets: android.view.WindowInsets): android.view.WindowInsets {
+        bottomInset = insets.systemWindowInsetBottom
+        list.setPadding(px(12f), px(12f), px(12f), px(92f) + bottomInset)
+        (button.layoutParams as LayoutParams).bottomMargin = px(18f) + bottomInset
+        button.requestLayout()
+        return super.onApplyWindowInsets(insets)
+    }
+
+    /** Hides what is about to animate in, so nothing flashes first. */
+    fun prepare() {
+        hero.translationY = -dp(600f)
+        number.alpha = 0f
+        (listOf<View>(heading, intro) + cards.map { it.first }).forEach { it.alpha = 0f }
+    }
+
+    fun enter() = post {
+        hero.translationY = -hero.height * 1.05f
+        hero.animate().translationY(0f).setStartDelay(100).setDuration(900)
+            .setInterpolator(android.view.animation.PathInterpolator(.22f, 1f, .36f, 1f)).start()
+        number.translationY = -dp(150f)
+        number.animate().translationY(0f).setStartDelay(1050).setDuration(900)
+            .setInterpolator(android.view.animation.PathInterpolator(.3f, 1.35f, .5f, 1f))
+            .setUpdateListener { number.alpha = min(1f, it.animatedFraction / .35f); hero.invalidate() }.start()
+        rise(heading, 1); rise(intro, 1)
+        cards.forEachIndexed { i, card -> rise(card.first, i + 2) }
+    }
+
+    private fun rise(v: View, order: Int) {
+        v.alpha = 0f
+        v.translationY = dp(18f)
+        v.animate().alpha(1f).translationY(0f).setStartDelay(250L + order * 120L).setDuration(800)
+            .setInterpolator(android.view.animation.PathInterpolator(.32f, .72f, 0f, 1f))
+            .setUpdateListener {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val blur = dp(8f) * (1 - it.animatedFraction)
+                    v.setRenderEffect(if (blur > .5f) RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL) else null)
+                }
+            }.start()
+    }
 
     fun melt(old: String, new: String, onDone: () -> Unit) {
         number.melt(old, new, onDone)
@@ -134,6 +217,9 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         val (hex, data) = ICONS[item.tag] ?: ICONS.getValue("جديد")
         val key = c(hex)
         var on = false
+        var glow = 0f
+        val blend = android.animation.ArgbEvaluator()
+        fun shade(a: Int, b: Int) = blend.evaluate(glow, a, b) as Int
         val strip = kind == 'S'
         val path = PathParser.createPathFromPathData(data)
         val icon = object : View(context) {
@@ -142,7 +228,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                 strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
             }
             override fun onDraw(cv: Canvas) {
-                p.color = if (on) c("#12101a") else key
+                p.color = shade(key, c("#12101a"))
                 cv.scale(width / 24f, height / 24f); cv.drawPath(path, p)
             }
         }
@@ -158,21 +244,33 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             .apply { if (strip) marginStart = px(14f) })
         if (kind == 'T') card.minimumHeight = px(180f)
         card.background = Fill { cv, r, p ->
-            if (on) p.color = key else {
+            run {
                 val mix = Color.rgb((Color.red(key) * .24f + 28 * .76f).toInt(),
                     (Color.green(key) * .24f + 28 * .76f).toInt(), (Color.blue(key) * .24f + 30 * .76f).toInt())
                 p.shader = linear(r, 160f, intArrayOf(mix, c("#1c1c1e")), floatArrayOf(0f, .75f))
             }
             val round = if (strip) r.height() / 2 else dp(30f)
             cv.drawRoundRect(r, round, round, p)
+            p.shader = null
+            p.color = key; p.alpha = (glow * 255).toInt()
+            cv.drawRoundRect(r, round, round, p)
         }
         val h = px(if (strip) 22f else 18f); val t = px(if (strip) 16f else 18f)
         card.setPadding(h, t, h, t)
         cards.add(card to { value: Boolean ->
-            on = value
-            title.setTextColor(if (on) c("#12101a") else Color.WHITE)
-            sub.setTextColor(c(if (on) "#d912101a" else "#8e8e93"))
-            card.invalidate(); icon.invalidate()
+            if (value != on) {
+                on = value
+                android.animation.ValueAnimator.ofFloat(glow, if (on) 1f else 0f).apply {
+                    duration = 500
+                    addUpdateListener {
+                        glow = it.animatedValue as Float
+                        title.setTextColor(shade(Color.WHITE, c("#12101a")))
+                        sub.setTextColor(shade(c("#8e8e93"), c("#d912101a")))
+                        card.invalidate(); icon.invalidate()
+                    }
+                    start()
+                }
+            }
         })
         return card
     }
@@ -220,10 +318,12 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             val nh = nw * 210 / 340
             val screen = resources.displayMetrics.heightPixels
             val h = max(inset + px(110f) + nh, (screen * .37f).toInt().coerceIn(px(240f), px(310f)))
-            number.layoutParams = LayoutParams(nw, nh, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-                .apply { topMargin = inset + px(92f) + (h - inset - px(110f) - nh) / 2 }
+            (number.layoutParams as LayoutParams).apply {
+                width = nw; height = nh; gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                topMargin = inset + px(92f) + (h - inset - px(110f) - nh) / 2
+            }
             (brand.layoutParams as LayoutParams).setMargins(px(20f), inset + px(23f), 0, 0)
-            (about.layoutParams as LayoutParams).apply { width = (w * .56f).toInt(); setMargins(0, inset + px(18f), px(18f), 0) }
+            (about.layoutParams as LayoutParams).apply { width = if (isWide) w - px(96f) else (w * .56f).toInt(); setMargins(0, inset + px(18f), px(18f), 0) }
             super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
         }
 
@@ -234,7 +334,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                 node.setPosition(0, 0, width, height)
                 val rec = node.beginRecording()
                 background.draw(rec)
-                rec.translate(number.left.toFloat(), number.top.toFloat())
+                rec.translate(number.x, number.y)
                 number.draw(rec)
                 node.endRecording()
                 node.setRenderEffect(RenderEffect.createBlurEffect(dp(3f), dp(3f), Shader.TileMode.CLAMP))
