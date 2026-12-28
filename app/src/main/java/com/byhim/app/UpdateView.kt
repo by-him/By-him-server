@@ -34,6 +34,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         set(v) { field = v; push() }
     /** Set on the first launch after installing: the old number melts into the new one. */
     var from: String? = null
+        set(v) { field = v; if (v != null) web.alpha = .01f }
 
     private var opened = false
     private var loaded = false
@@ -41,6 +42,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
 
     init {
         web.setBackgroundColor(0)
+        // stays nearly invisible until enter() when it is the screen shown after an update
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = true
         web.webViewClient = object : WebViewClient() {
@@ -65,7 +67,21 @@ class UpdateView(context: Context) : FrameLayout(context) {
                 .put("version", toVersion).put("changelog", changelog).put("required", required)
                 .put("open", opened).put("from", from ?: JSONObject.NULL)
             web.evaluateJavascript("render($json)", null)
+            if (from != null && !entered) enter()
         }
+    }
+
+    private var entered = false
+    /** After an update: wait until the page is really drawn, then fade it in and start its animation. */
+    private fun enter() {
+        entered = true
+        web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (!isAttachedToWindow) return
+                web.animate().alpha(1f).setDuration(350).start()
+                web.evaluateJavascript("start()", null)
+            }
+        })
     }
 
     override fun onDetachedFromWindow() {
@@ -88,8 +104,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         /** Outline of every character, so the page can draw and melt the version number. */
         @JavascriptInterface fun glyphs(text: String): String {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.typeface = resources.getFont(R.font.readex)
-            paint.fontVariationSettings = "'wght' 700"
+            paint.typeface = resources.getFont(R.font.anton)
             paint.textSize = 240f
             val all = JSONArray()
             for (ch in text.take(8)) {

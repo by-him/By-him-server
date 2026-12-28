@@ -76,6 +76,7 @@ class MainActivity : Activity() {
             updateManager.checkForUpdate() // it was blocked while this screen was open
         }
         welcome = view
+        intro.visibility = View.INVISIBLE // the intro plays when this screen is closed
         addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
     }
 
