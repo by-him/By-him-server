@@ -53,6 +53,9 @@ private val ICON_DATA = mapOf(
     "إصلاح" to ("#f2f2f7" to "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a2.1 2.1 0 0 0 3 3l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.6-.6-.6-2.6z"),
 )
 
+private val PATTERNS = listOf("S T", "GG TS", "GGS SGG", "SGGS GGSS", "SGGGG GGSGG", "SGGSGG GGSSGG",
+    "SGGSGGS GGSGGGG", "SGGGGSGG GGSGGSGG", "SGGSGGSGG GGGGSGGGG", "SGGGGSGGGG GGSGGSGGGG")
+
 /** The update page: hero, cards and button. */
 class UpdatePage(context: Context) : FrameLayout(context) {
     class Item(val tag: String, val title: String, val text: String, val color: String? = null)
@@ -210,36 +213,26 @@ class UpdatePage(context: Context) : FrameLayout(context) {
 
     fun items(items: List<Item>, version: String) {
         list.removeAllViews(); cards.clear()
-        list.clipChildren = false; list.clipToPadding = false
-        // A lone card is a big one; otherwise flexRows decides who shares a row.
-        val stretch = if (items.size <= 3) 1f else 0f
-        flexRows(items.map { it.title to it.text }).forEach { cells ->
-            val params = LinearLayout.LayoutParams(-1, -2, stretch).apply { bottomMargin = px(12f) }
-            if (cells.size == 1) {
-                list.addView(card(items[cells[0].index], if (items.size == 1) 'B' else 'S'), params)
-            } else {
-                val row = LinearLayout(context)
-                row.clipChildren = false; row.clipToPadding = false; row.isBaselineAligned = false
-                list.addView(row, params)
-                cells.forEachIndexed { n, cell ->
-                    row.addView(card(items[cell.index], 'G'),
-                        LinearLayout.LayoutParams(0, -1, cell.grow).apply { if (n > 0) marginStart = px(12f) })
+        val v = (version.filter { it.isDigit() }.toLongOrNull() ?: 0L) % 2
+        val pattern = PATTERNS.getOrNull(items.size - 1)?.split(" ")?.get(v.toInt())
+            ?: "SGG".repeat(items.size).take(items.size).replace(Regex("G$"), "S").replace(Regex("SGS$"), "SSS")
+        var row: LinearLayout? = null
+        items.forEachIndexed { i, item ->
+            val half = pattern[i] == 'G'
+            val card = card(item, pattern[i])
+            if (!half) {
+                list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
+                row = null
+            } else if (row == null) {
+                row = LinearLayout(context).also {
+                    list.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
+                    it.addView(card, LinearLayout.LayoutParams(0, -1, 1f))
                 }
+            } else {
+                row!!.addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = px(10f) })
+                row = null
             }
         }
-    }
-
-    /** Every tag has its own silhouette: corners are top-left, top-right, bottom-right, bottom-left. */
-    private fun silhouette(tag: String, r: RectF): Path {
-        val k = when (tag) {
-            "بناء" -> floatArrayOf(14f, 14f, 44f, 44f)
-            "باك إند" -> floatArrayOf(10f, 48f, 10f, 48f)
-            "فرونت إند" -> floatArrayOf(48f, 48f, 48f, 8f)
-            "إصلاح" -> floatArrayOf(64f, 64f, 20f, 20f)
-            else -> floatArrayOf(56f, 20f, 56f, 20f)
-        }
-        val radii = FloatArray(8) { dp(k[it / 2]) }
-        return Path().apply { addRoundRect(r, radii, Path.Direction.CW) }
     }
 
     private fun card(item: Item, kind: Char): View {
@@ -249,77 +242,47 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         var glow = 0f
         val blend = android.animation.ArgbEvaluator()
         fun shade(a: Int, b: Int) = blend.evaluate(glow, a, b) as Int
-        val path = PathParser.createPathFromPathData(data)
         val strip = kind == 'S'
-        val half = kind == 'G'
-        val title = label(item.title, if (half) 20f else if (strip) 25f else 30f, 700, Color.WHITE)
-        val sub = label(item.text, if (half) 14f else if (strip) 16f else 18f, 400, c("#d9ffffff"))
-        title.setShadowLayer(dp(8f), 0f, dp(3f), c("#66000000"))
+        val path = PathParser.createPathFromPathData(data)
+        val icon = object : View(context) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1.8f
+                strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            }
+            override fun onDraw(cv: Canvas) {
+                p.color = shade(key, c("#12101a"))
+                cv.scale(width / 24f, height / 24f); cv.drawPath(path, p)
+            }
+        }
+        val title = label(item.title, 16f, 500, Color.WHITE)
+        val sub = label(item.text, 14f, 300, c("#8e8e93"))
         if (item.text.isEmpty()) sub.visibility = View.GONE
-        // Strips keep the icon on the left; taller cards keep it above the words.
-        val card = object : LinearLayout(context) {
-            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                val w = MeasureSpec.getSize(widthSpec)
-                if (strip) setPadding((w * .46f).toInt(), px(20f), px(22f), px(20f))
-                else setPadding(px(18f), (w * if (half) .72f else .6f).toInt(), px(18f), px(22f))
-                super.onMeasure(widthSpec, heightSpec)
-            }
-        }
-        card.orientation = LinearLayout.VERTICAL
-        card.gravity = if (strip) Gravity.CENTER_VERTICAL else Gravity.BOTTOM
-        card.minimumHeight = px(if (strip) 150f else if (half) 230f else 360f)
-        // A soft glow in the card's own colour.
-        card.elevation = dp(14f)
-        card.outlineProvider = object : android.view.ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                if (Build.VERSION.SDK_INT >= 30)
-                    outline.setPath(silhouette(item.tag, RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())))
-                else outline.setRoundRect(0, 0, view.width, view.height, dp(24f))
-                outline.alpha = 1f
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 28) {
-            card.outlineAmbientShadowColor = key
-            card.outlineSpotShadowColor = key
-        }
+        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(sub) }
+        val card = LinearLayout(context)
+        card.orientation = if (strip) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        card.isBaselineAligned = false
         card.clipToPadding = false
-        card.addView(title, -1, -2)
-        card.addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6f) })
+        words.clipToPadding = false
+        card.gravity = if (strip) Gravity.CENTER_VERTICAL else Gravity.RIGHT
+        card.addView(icon, px(32f), px(32f))
+        if (!strip) card.addView(Space(context), LinearLayout.LayoutParams(1, px(14f), 1f))
+        card.addView(words, LinearLayout.LayoutParams(if (strip) 0 else -1, -2, if (strip) 1f else 0f)
+            .apply { if (strip) marginStart = px(14f) })
+        if (kind == 'T') card.minimumHeight = px(180f)
         card.background = Fill { cv, r, p ->
-            val shape = silhouette(item.tag, r)
-            val save = cv.save()
-            cv.clipPath(shape)
-            p.shader = linear(r, 160f, intArrayOf(c("#17141f"), c("#050407")), floatArrayOf(0f, 1f))
-            cv.drawRect(r, p)
-            p.shader = RadialGradient(r.left, r.top, r.width() * .9f,
-                (key and 0x00ffffff) or 0x40000000, key and 0x00ffffff, Shader.TileMode.CLAMP)
-            cv.drawRect(r, p)
-            p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = dp(3f)
-            p.color = key; p.alpha = 150
-            cv.drawPath(shape, p)
-            if (glow > 0f) {
-                p.style = Paint.Style.FILL; p.color = key
-                cv.drawRect(r.left, r.bottom - r.height() * glow, r.right, r.bottom, p)
+            run {
+                val mix = Color.rgb((Color.red(key) * .24f + 28 * .76f).toInt(),
+                    (Color.green(key) * .24f + 28 * .76f).toInt(), (Color.blue(key) * .24f + 30 * .76f).toInt())
+                p.shader = linear(r, 160f, intArrayOf(mix, c("#1c1c1e")), floatArrayOf(0f, .75f))
             }
-            // Giant hollow icon, running off the left edge.
-            val space = if (strip) r.height() else title.top.toFloat()
-            // In a strip the icon stays inside the side padding, so it never reaches the words.
-            val size = if (strip) min((r.width() * .46f - dp(16f)) / .78f, r.height() * 1.05f) else min(r.width() * .92f, space * .96f)
-            val scale = size / 24f
-            cv.translate(r.left - size * .12f, r.top + (space - size) / 2)
-            cv.scale(scale, scale)
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(9f) / scale
-            p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-            // The icon's shadow first, pushed down and to the right.
-            val off = dp(7f) / scale
-            cv.translate(off, off)
-            p.color = c("#47000000")
-            cv.drawPath(path, p)
-            cv.translate(-off, -off)
-            p.color = shade(Color.WHITE, c("#12101a"))
-            cv.drawPath(path, p)
-            cv.restoreToCount(save)
+            val round = if (strip) min(r.height() / 2, dp(30f)) else dp(30f)
+            cv.drawRoundRect(r, round, round, p)
+            p.shader = null
+            p.color = key; p.alpha = (glow * 255).toInt()
+            cv.drawRoundRect(r, round, round, p)
         }
+        val h = px(if (strip) 22f else 18f); val t = px(if (strip) 16f else 18f)
+        card.setPadding(h, t, h, t)
         cards.add(card to { value: Boolean ->
             if (value != on) {
                 on = value
@@ -328,8 +291,8 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                     addUpdateListener {
                         glow = it.animatedValue as Float
                         title.setTextColor(shade(Color.WHITE, c("#12101a")))
-                        sub.setTextColor(shade(c("#d9ffffff"), c("#d912101a")))
-                        card.invalidate()
+                        sub.setTextColor(shade(c("#8e8e93"), c("#d912101a")))
+                        card.invalidate(); icon.invalidate()
                     }
                     start()
                 }
