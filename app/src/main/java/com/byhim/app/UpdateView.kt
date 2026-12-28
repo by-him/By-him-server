@@ -19,6 +19,9 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
 
     var required = false
     var onPrimary: () -> Unit = {}
+    /** True while the full screen hides everything behind it, so that can stop drawing. */
+    var onCovered: (Boolean) -> Unit = {}
+    private var covering = false
     var onSecondary: () -> Unit = {}
     var state = State.AVAILABLE
         set(v) { field = v; invalidate() }
@@ -70,6 +73,7 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
 
     override fun onDetachedFromWindow() {
         sensors.unregisterListener(this)
+        cover(false)
         super.onDetachedFromWindow()
     }
 
@@ -253,12 +257,20 @@ class UpdateView(context: Context) : View(context), SensorEventListener {
         val age = if (openedAt == 0L) -1f else (now - openedAt) / 1000f
         if (age < .65f && from == null) message(c, t)
         if (age >= 0f) screen(c, t, age)
+        if (age >= .65f && !covering && !closing) cover(true)
         postInvalidateOnAnimation()
+    }
+
+    private fun cover(on: Boolean) {
+        if (covering == on) return
+        covering = on
+        onCovered(on)
     }
 
     private fun close() {
         if (closing) return
         closing = true
+        cover(false) // the page behind shows through the fade
         animate().alpha(0f).translationY(40 * d).setDuration(220).withEndAction {
             onSecondary()
             // if the manager kept the screen (forced update), show it again

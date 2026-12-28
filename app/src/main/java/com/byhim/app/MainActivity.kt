@@ -66,6 +66,7 @@ class MainActivity : Activity() {
         if (info.firstInstallTime == info.lastUpdateTime || old == null) return
         val view = UpdateView(this)
         view.from = old
+        view.onCovered = { intro.visibility = if (it) View.INVISIBLE else View.VISIBLE }
         view.toVersion = name
         view.changelog = prefs.getString("notes_$code", null).orEmpty()
         view.onSecondary = {

@@ -53,7 +53,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
-          bash ./gradlew --no-daemon assembleRelease -PhimDev \
+          bash ./gradlew --no-daemon testDebugUnitTest assembleRelease -PhimDev \
             -PreleaseVersionCode=$GITHUB_RUN_NUMBER "-PreleaseVersionName=${VERSION:-0.$GITHUB_RUN_NUMBER}"
           rm -f "$RUNNER_TEMP/key.p12"
 

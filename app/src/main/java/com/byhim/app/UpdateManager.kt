@@ -35,7 +35,7 @@ class UpdateManager(private val activity: Activity) {
         private const val PREFS = "byhim_update_state"
         private const val PREF_DOWNLOAD = "download_id"
         private const val PREF_SHA = "download_sha"
-        private const val CHECK_EVERY_MS = 10 * 60_000L
+        private const val CHECK_EVERY_MS = 30 * 60_000L
         private const val BACKUP_EVERY_MS = 15 * 60_000L
 
         /** Set while the app is open: an update push checks at once. */
@@ -328,6 +328,7 @@ class UpdateManager(private val activity: Activity) {
         release = found
         prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
         val screen = UpdateView(activity)
+        screen.onCovered = { onVisibility(it) }
         screen.apply {
             required = forced
             toVersion = found.versionName
