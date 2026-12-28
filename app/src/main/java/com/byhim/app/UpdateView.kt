@@ -75,8 +75,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
     private fun text(size: Float, weight: Int, color: Int) = TextView(context).apply {
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
         setTextColor(color)
-        typeface = resources.getFont(R.font.readex)
-        fontVariationSettings = "'wght' $weight"
+        typeface = resources.readex(weight)
         textDirection = View.TEXT_DIRECTION_RTL
     }
 
@@ -387,9 +386,8 @@ class UpdateView(context: Context) : FrameLayout(context) {
         var shade = 0f
             set(v) { field = v; invalidate() }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val face = resources.getFont(R.font.readex)
         private fun ink(size: Float, weight: Int, color: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).also {
-            it.typeface = face; it.fontVariationSettings = "'wght' $weight"; it.textSize = size * d; it.color = color
+            it.typeface = resources.readex(weight); it.textSize = size * d; it.color = color
         }
         private val head = ink(25f, 700, Color.parseColor("#16121f"))
         private val body = ink(15f, 500, Color.parseColor("#d916121f"))

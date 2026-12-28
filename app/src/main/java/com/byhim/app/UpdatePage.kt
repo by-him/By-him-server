@@ -38,12 +38,11 @@ private fun View.label(s: String, size: Float, weight: Int, color: Int) = TextVi
     it.textSize = 0f
     it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
     it.setTextColor(color)
-    it.typeface = resources.getFont(R.font.readex)
-    it.fontVariationSettings = "'wght' $weight"
+    it.typeface = resources.readex(weight)
     it.textDirection = View.TEXT_DIRECTION_RTL
     it.gravity = Gravity.RIGHT
-    it.includeFontPadding = false
-    it.setLineSpacing(0f, 1.3f)
+    it.includeFontPadding = true
+    it.setLineSpacing(0f, 1.15f)
 }
 
 private val ICON_DATA = mapOf(
@@ -237,6 +236,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(sub) }
         val card = LinearLayout(context)
         card.orientation = if (strip) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        card.isBaselineAligned = false
         card.gravity = if (strip) Gravity.CENTER_VERTICAL else Gravity.RIGHT
         card.addView(icon, px(32f), px(32f))
         if (!strip) card.addView(Space(context), LinearLayout.LayoutParams(1, px(14f), 1f))
@@ -249,7 +249,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                     (Color.green(key) * .24f + 28 * .76f).toInt(), (Color.blue(key) * .24f + 30 * .76f).toInt())
                 p.shader = linear(r, 160f, intArrayOf(mix, c("#1c1c1e")), floatArrayOf(0f, .75f))
             }
-            val round = if (strip) r.height() / 2 else dp(30f)
+            val round = if (strip) min(r.height() / 2, dp(30f)) else dp(30f)
             cv.drawRoundRect(r, round, round, p)
             p.shader = null
             p.color = key; p.alpha = (glow * 255).toInt()
