@@ -100,6 +100,8 @@ class VersionNumberView(context: Context) : View(context) {
         return all
     }
 
+    private fun left(glyph: Glyph) = RectF().also { glyph.path.computeBounds(it, true) }.left
+
     private fun ease(value: Float): Float {
         val v = value.coerceIn(0f, 1f)
         return v * v * v * (v * (v * 6 - 15) + 10)
@@ -154,8 +156,9 @@ class VersionNumberView(context: Context) : View(context) {
                 old?.contours?.firstOrNull()?.let { shrink(it, 1 - u) }
             } else if (old == null) {
                 if (v >= 1f) still.addPath(new.path) else new.contours.firstOrNull()?.let { shrink(it, v) }
-            } else if (from.getOrNull(i) == to.getOrNull(i) && (v >= 1f || boxA == boxB)) {
-                still.addPath(new.path)
+            } else if (from.getOrNull(i) == to.getOrNull(i)) {
+                // An unchanged digit never melts; it only slides if the digits before it changed width.
+                still.addPath(new.path, (left(old) - left(new)) * (1 - u), 0f)
             } else if (u <= 0f) {
                 still.addPath(old.path)
             } else if (v >= 1f) {
