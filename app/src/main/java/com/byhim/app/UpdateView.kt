@@ -78,6 +78,8 @@ class UpdateView(context: Context) : FrameLayout(context) {
     private inner class Bridge {
         @JavascriptInterface fun ready() { post { loaded = true; push() } }
         @JavascriptInterface fun covered() { postDelayed({ if (isAttachedToWindow) onCovered(true) }, 600) }
+        /** The page behind starts showing again while this one animates out. */
+        @JavascriptInterface fun reveal() { post { onCovered(false) } }
         @JavascriptInterface fun later() { post { onCovered(false); onSecondary() } }
         @JavascriptInterface fun action() {
             post { if (state != State.DOWNLOADING && state != State.CHECKING && state != State.VERIFYING && state != State.INSTALLING) onPrimary() }

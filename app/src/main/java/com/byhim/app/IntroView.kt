@@ -78,7 +78,6 @@ class IntroView(context: Context) : View(context) {
 
     /** تفاصيل آخر تحديث متثبت: السطر الأول للعنوان والتاريخ، وبعده الإضافات. */
     private var installed = ""
-    private var noteColors = listOf<Int>()
     private var notes: String? = readNotes()
     var onCheck: () -> Unit = {}
     private var checking = false
@@ -100,7 +99,6 @@ class IntroView(context: Context) : View(context) {
         invalidate()
     }
     private var lift = 0f
-    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun readNotes(): String? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -113,16 +111,8 @@ class IntroView(context: Context) : View(context) {
         val items = if (list != null) List(list.length()) { list.getJSONObject(it).let { o -> o.optString("tag") to o.optString("title") } }
             else rows.drop(1).map { "" to it }
         val shown = items.filter { it.second.isNotBlank() }.take(3)
-        noteColors = shown.map {
-            when (it.first.replace("اند", "إند")) {
-                "بناء" -> 0xFFFFD60A.toInt()
-                "باك إند" -> 0xFFFF453A.toInt()
-                "فرونت إند" -> 0xFF0A84FF.toInt()
-                "إصلاح" -> Color.WHITE
-                else -> 0xFF30D158.toInt()
-            }
-        }
-        shown.joinToString("\n") { "●  " + if (it.second.length > 34) it.second.take(33) + "…" else it.second }.ifEmpty { null }
+        val text = shown.joinToString("، ") { it.second }
+        (if (text.length > 80) text.take(79) + "…" else text).ifEmpty { null }
     }.getOrNull()
 
     private fun showsNotes(n: Int) = n == pages.size - 1 && notes != null
@@ -147,19 +137,8 @@ class IntroView(context: Context) : View(context) {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
-            var styled: CharSequence = body
-            if (showsNotes(n)) {
-                tp.shader = null; tp.color = Color.WHITE
-                val text = android.text.SpannableString(body)
-                var from = 0
-                noteColors.forEach { c ->
-                    val dot = body.indexOf('●', from)
-                    if (dot >= 0) { text.setSpan(android.text.style.ForegroundColorSpan(c), dot, dot + 1, 0); from = dot + 1 }
-                }
-                styled = text
-            }
-            tp to StaticLayout.Builder.obtain(styled, 0, styled.length, tp, (w - 66).toInt())
-                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, if (showsNotes(n)) 1.7f else 1.3f).build()
+            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt())
+                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
         }
     }
 
@@ -312,10 +291,6 @@ class IntroView(context: Context) : View(context) {
         image.alpha = (light * (if (old != i) cross else 1f) * 255).toInt()
         c.drawBitmap(backs[i], null, screen, image)
 
-        if (showsNotes(current) && age > 2.2f) {
-            cardPaint.color = 0x99101514.toInt()
-            c.drawRoundRect(24f, descTop - 8, w - 34, descTop + layouts[current].second.height + 12, 18f, 18f, cardPaint)
-        }
         drawDots(c, time, step, smooth((age - 1.35f) / .6f))
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
         val size = (w * .074f).coerceIn(22f, 28f)
