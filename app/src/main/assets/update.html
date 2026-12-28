@@ -206,7 +206,7 @@ const P=a=>'M'+a.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')+'Z';
 const mid=a=>a.reduce((s,q)=>[s[0]+q[0]/a.length,s[1]+q[1]/a.length],[0,0]);
 const mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
 const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*v*(v*(v*6-15)+10)};
-const glyphs=s=>{let x=0;return JSON.parse(Native.glyphs(s)).map(g=>{const c=g.c.map(k=>k.map(q=>[q[0]+x,q[1]*1.3]));x+=g.w;return c})};
+const glyphs=s=>{let x=0;return JSON.parse(Native.glyphs(s)).map(g=>{const c=g.c.map(k=>k.map(q=>[q[0]+x,q[1]*1.55]));x+=g.w;return c})};
 function view(g){const a=g.flat(2),X=a.map(q=>q[0]),Y=a.map(q=>q[1]),x=Math.min(...X),y=Math.min(...Y);
 svg.setAttribute('viewBox',`${x-8} ${y-8} ${Math.max(...X)-x+16} ${Math.max(...Y)-y+16}`);svg.setAttribute('preserveAspectRatio','xMidYMid meet');path.setAttribute('fill-rule','evenodd')}
 function number(s){const g=glyphs(s);view(g);path.setAttribute('d',g.flat().map(P).join(''));$('.num').setAttribute('aria-label',s)}
