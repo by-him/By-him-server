@@ -124,6 +124,16 @@ class UpdateView(context: Context) : FrameLayout(context) {
         stack.addView(back, -1, -1)
         stack.addView(under, -1, -1)
         stack.addView(card, -1, -1)
+        listOf(under to 6f, card to 16f).forEach { (v, z) ->
+            v.elevation = z * d
+            v.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, 34 * d)
+                    outline.alpha = 1f
+                }
+            }
+        }
+        card.cameraDistance = 8000 * d
         rest()
         sheet.addView(stack, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(px(20f), px(6f), px(20f), px(26f)) })
         sheet.addView(dots, -1, px(6f))
@@ -292,27 +302,36 @@ class UpdateView(context: Context) : FrameLayout(context) {
     private fun draw() {
         card.item = items[at % items.size]
         under.item = items[(at + 1) % items.size]
+        // One card: nothing behind it, no dots, nothing to animate.
+        val many = items.size > 1
+        under.visibility = if (many) VISIBLE else GONE
+        back.visibility = if (many) VISIBLE else GONE
+        dots.visibility = if (many) VISIBLE else INVISIBLE
         dots.restart()
     }
 
     private fun rest() {
-        card.translationX = 0f; card.rotation = 0f
-        under.translationY = 12 * d; under.scaleX = .95f; under.scaleY = .95f; under.shade = .2f
+        card.translationX = 0f; card.rotation = 0f; card.rotationY = 0f
+        card.scaleX = 1f; card.scaleY = 1f; card.alpha = 1f
+        under.translationY = 24 * d; under.scaleX = .9f; under.scaleY = .9f; under.shade = .35f
     }
 
     private fun pose(x: Float) {
         val p = min(abs(x) / (160 * d), 1f)
         card.pivotX = card.width / 2f; card.pivotY = card.height * 1.2f
-        card.translationX = x; card.rotation = x / d / 22
-        under.translationY = 12 * d * (1 - p); under.scaleX = .95f + .05f * p; under.scaleY = under.scaleX
-        under.shade = .2f * (1 - p)
+        val turn = (x / max(card.width, 1)).coerceIn(-1f, 1f)
+        card.translationX = x; card.rotation = turn * 9f; card.rotationY = turn * -28f
+        card.scaleX = 1f - .1f * p; card.scaleY = card.scaleX
+        card.alpha = 1f - .6f * min(abs(turn), 1f)
+        under.translationY = 24 * d * (1 - p); under.scaleX = .9f + .1f * p; under.scaleY = under.scaleX
+        under.shade = .35f * (1 - p)
     }
 
     private fun fly(from: Float, to: Float, ms: Long, spring: Boolean, end: () -> Unit) {
         busy = true
         ValueAnimator.ofFloat(from, to).apply {
             duration = ms
-            interpolator = if (spring) OvershootInterpolator(2f) else PathInterpolator(.3f, .6f, .4f, 1f)
+            interpolator = if (spring) OvershootInterpolator(1.4f) else PathInterpolator(.3f, 0f, .2f, 1f)
             addUpdateListener { pose(it.animatedValue as Float) }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) { busy = false; end() }
@@ -325,7 +344,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         if (busy) return
         val n = items.size
         under.item = items[(at + step + n) % n]
-        fly(start, step * card.width * 1.35f, 310, false) { at = (at + step + n) % n; rest(); draw() }
+        fly(start, step * card.width * 1.2f, 480, false) { at = (at + step + n) % n; rest(); draw() }
     }
 
     private inner class Swipe : OnTouchListener {
@@ -335,7 +354,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
             val dx = e.rawX - x0
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (busy) return false
+                    if (busy || items.size < 2) return false
                     x0 = e.rawX; active = true; held = true
                     v.parent.requestDisallowInterceptTouchEvent(true)
                 }
@@ -445,6 +464,12 @@ class UpdateView(context: Context) : FrameLayout(context) {
                 paint.style = Paint.Style.STROKE; paint.color = Color.parseColor("#16121f")
                 paint.strokeWidth = 7 * d / scale
                 paint.strokeCap = Paint.Cap.ROUND; paint.strokeJoin = Paint.Join.ROUND
+                val off = 6 * d / scale
+                cv.translate(off, off)
+                paint.color = 0x40000000
+                cv.drawPath(shape, paint)
+                cv.translate(-off, -off)
+                paint.color = Color.parseColor("#16121f")
                 cv.drawPath(shape, paint)
                 cv.restore()
             }

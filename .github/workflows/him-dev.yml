@@ -8,8 +8,22 @@ on:
         description: "رقم التحديث (مثلاً 1.2)"
       title:
         description: "اسم التحديث"
-      details:
-        description: "الإضافات: تاج;عنوان;وصف | ... (التاجز: جديد، بناء، باك إند، فرونت إند، إصلاح، أو تاج بلون: اسم#ff9500)"
+      card1:
+        description: "كارت 1: تاج;عنوان;وصف"
+      color1:
+        description: "لون كارت 1 بالهيكس (مثلاً #ff9500) — سيبه فاضي للون التاج"
+      card2:
+        description: "كارت 2: تاج;عنوان;وصف"
+      color2:
+        description: "لون كارت 2 بالهيكس (مثلاً #ff9500) — سيبه فاضي للون التاج"
+      card3:
+        description: "كارت 3: تاج;عنوان;وصف"
+      color3:
+        description: "لون كارت 3 بالهيكس (مثلاً #ff9500) — سيبه فاضي للون التاج"
+      card4:
+        description: "كارت 4: تاج;عنوان;وصف — تقدر تزود كروت تانية بعلامة |"
+      color4:
+        description: "لون كارت 4 بالهيكس (مثلاً #ff9500) — سيبه فاضي للون التاج"
 permissions:
   contents: write
 concurrency:
@@ -42,6 +56,10 @@ jobs:
       - name: Build signed HIM DEV APK
         env:
           VERSION: ${{ inputs.version }}
+          COLOR1: ${{ inputs.color1 }}
+          COLOR2: ${{ inputs.color2 }}
+          COLOR3: ${{ inputs.color3 }}
+          COLOR4: ${{ inputs.color4 }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -53,6 +71,13 @@ jobs:
             echo "::error::Version must be like 1.2 (English letters and digits, no spaces)"
             exit 1
           fi
+          # Fail before the long build if a colour is mistyped.
+          for color in "$COLOR1" "$COLOR2" "$COLOR3" "$COLOR4"; do
+            if [[ -n "$color" && ! "$color" =~ ^[[:space:]]*#?[0-9a-fA-F]{6}[[:space:]]*$ ]]; then
+              echo "::error::Colour must be 6 hex digits, like #ff9500 (got: $color)"
+              exit 1
+            fi
+          done
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/key.p12"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/key.p12"
           bash ./gradlew --no-daemon testDebugUnitTest assembleRelease -PhimDev \
@@ -68,7 +93,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           TITLE: ${{ inputs.title }}
-          DETAILS: ${{ inputs.details }}
+          CARD1: ${{ inputs.card1 }}
+          COLOR1: ${{ inputs.color1 }}
+          CARD2: ${{ inputs.card2 }}
+          COLOR2: ${{ inputs.color2 }}
+          CARD3: ${{ inputs.card3 }}
+          COLOR3: ${{ inputs.color3 }}
+          CARD4: ${{ inputs.card4 }}
+          COLOR4: ${{ inputs.color4 }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/dev"
@@ -79,21 +111,30 @@ jobs:
           export SHA="$(sha256sum "$APK" | awk '{print $1}')"
           export NOTE="$(git log -1 --pretty=%s)"
           python3 - "$OUT/update.json" <<'PY'
-          import json, os, sys
+          import json, os, re, sys
           n = int(os.environ["GITHUB_RUN_NUMBER"])
           repo = os.environ["GITHUB_REPOSITORY"]
           title, note = os.environ.get("TITLE") or f"نسخة تجربة {n}", os.environ["NOTE"]
           items = []
           # A push has no inputs, so the commit subject carries the same "تاج;عنوان;وصف | ..." format.
-          details = os.environ.get("DETAILS", "")
-          if not details and (";" in note or "؛" in note):
-              details = note
-          for part in details.split("|"):
+          cards = []
+          for i in range(1, 5):
+              color = os.environ.get(f"COLOR{i}", "").strip().lstrip("#")
+              for part in os.environ.get(f"CARD{i}", "").split("|"):
+                  if part.strip(): cards.append((part, color))
+          if not cards and (";" in note or "؛" in note):
+              cards = [(part, "") for part in note.split("|")]
+          for part, color in cards:
               f = [x.strip() for x in part.replace("؛", ";").split(";")]
               if any(f):
                   if len(f) == 1: f = ["جديد", f[0]]
-                  f += [""]
-                  items.append({"tag": f[0], "title": f[1], "text": f[2], "image": ""})
+                  f += ["", ""]
+                  # The colour box wins, then a 4th field: تاج;عنوان;وصف;#ff9500
+                  color = color or f[3].lstrip("#")
+                  tag = f[0]
+                  if re.fullmatch("[0-9a-fA-F]{6}", color):
+                      tag = tag.split("#")[0].strip() + "#" + color
+                  items.append({"tag": tag, "title": f[1], "text": f[2], "image": ""})
           items = items or [{"tag": "إصلاح", "title": note, "text": "", "image": ""}]
           json.dump({"versionCode": n, "minVersionCode": 0, "versionName": os.environ.get("VERSION") or f"0.{n}",
               "date": __import__("time").strftime("%Y-%m-%d"),
