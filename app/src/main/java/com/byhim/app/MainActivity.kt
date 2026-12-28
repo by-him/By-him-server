@@ -40,6 +40,11 @@ class MainActivity : Activity() {
         updateManager.isBlocked = { welcome != null }
         intro.onCheck = { updateManager.checkNow { intro.checked(it) } }
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
+        if (state == null) {
+            // the intro stays hidden so its BY HIM animation starts after the icon has opened
+            intro.visibility = View.INVISIBLE
+            addContentView(OpenView(this) { intro.visibility = View.VISIBLE }, android.view.ViewGroup.LayoutParams(-1, -1))
+        }
         showUpdated()
         if (state == null) updateFromNotification(intent)
 

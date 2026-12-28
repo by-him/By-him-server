@@ -166,7 +166,7 @@ button:active{transform:scale(.98)}
 #dl::after{background-position:right center}
 #dl[data-s=load]{transition:--p .2s linear;background:linear-gradient(to left,#6c4ce6 var(--p),#2a1f55 var(--p))}
 #dl[data-s=busy]{background:#2a1f55}
-</style><style>@font-face{font-family:'Readex Pro';src:url(file:///android_res/font/readex.ttf)}html,body,main{background:transparent}.app,#open,#cover{display:none}.go #next{background:#000}.need #top s{display:none}.num path{fill:#fff;stroke:#fff;stroke-width:7;stroke-linejoin:round}.num{aspect-ratio:340/250;transform:scaleY(1.14);transform-origin:50% 100%;margin-top:26px}#next .hero,#next ul,#next .bot{transition:opacity .45s,transform .55s cubic-bezier(.5,0,.75,0),filter .45s}#next ul{transition-delay:.08s}#next .hero{transition-delay:.16s}#next.bye .hero{opacity:0;transform:translateY(-60px);filter:blur(10px)}#next.bye ul{opacity:0;transform:translateY(40px) scale(.96);filter:blur(10px)}#next.bye .bot{opacity:0;transform:translateY(90px)}</style><script>
+</style><style>@font-face{font-family:'Readex Pro';src:url(file:///android_res/font/readex.ttf)}html,body,main{background:transparent}.app,#open,#cover{display:none}.go #next{background:#000}.need #top s{display:none}.num path{fill:#fff;stroke:#fff;stroke-width:7;stroke-linejoin:round}#next .hero,#next ul,#next .bot{transition:opacity .45s,transform .55s cubic-bezier(.5,0,.75,0),filter .45s}#next ul{transition-delay:.08s}#next .hero{transition-delay:.16s}#next.bye .hero{opacity:0;transform:translateY(-60px);filter:blur(10px)}#next.bye ul{opacity:0;transform:translateY(40px) scale(.96);filter:blur(10px)}#next.bye .bot{opacity:0;transform:translateY(90px)}</style><script>
 const $=s=>document.querySelector(s),m=$('main'),sh=$('#sheet'),dl=$('#dl'),card=$('#card'),under=$('#under');
 const I=p=>`<path d="${p}"/>`;
 const TAG={'جديد':['#30d158',I('M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 16v5M16.5 18.5h5')],
@@ -206,7 +206,7 @@ const P=a=>'M'+a.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')+'Z';
 const mid=a=>a.reduce((s,q)=>[s[0]+q[0]/a.length,s[1]+q[1]/a.length],[0,0]);
 const mix=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
 const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*v*(v*(v*6-15)+10)};
-const glyphs=s=>{let x=0;return JSON.parse(Native.glyphs(s)).map(g=>{const c=g.c.map(k=>k.map(q=>[q[0]+x,q[1]]));x+=g.w;return c})};
+const glyphs=s=>{let x=0;return JSON.parse(Native.glyphs(s)).map(g=>{const c=g.c.map(k=>k.map(q=>[q[0]+x,q[1]*1.3]));x+=g.w;return c})};
 function view(g){const a=g.flat(2),X=a.map(q=>q[0]),Y=a.map(q=>q[1]),x=Math.min(...X),y=Math.min(...Y);
 svg.setAttribute('viewBox',`${x-8} ${y-8} ${Math.max(...X)-x+16} ${Math.max(...Y)-y+16}`);svg.setAttribute('preserveAspectRatio','xMidYMid meet');path.setAttribute('fill-rule','evenodd')}
 function number(s){const g=glyphs(s);view(g);path.setAttribute('d',g.flat().map(P).join(''));$('.num').setAttribute('aria-label',s)}
