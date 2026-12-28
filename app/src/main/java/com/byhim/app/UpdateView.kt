@@ -163,7 +163,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
     private fun render() {
         val old = from
         val fresh = toVersion + changelog + old.orEmpty()
-        if (fresh != key) {
+        if (fresh != key && !melting) {
             key = fresh
             val json = runCatching { JSONObject(changelog) }.getOrNull()
             val lines = changelog.split("\n").filter { it.isNotBlank() }

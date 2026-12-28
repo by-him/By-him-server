@@ -183,7 +183,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
 
     fun melt(old: String, new: String, onDone: () -> Unit) {
         number.melt(old, new, onDone)
-        val end = SystemClock.uptimeMillis() + 4200
+        val end = SystemClock.uptimeMillis() + 5300
         fun frame() { hero.invalidate(); if (SystemClock.uptimeMillis() < end) postOnAnimation { frame() } }
         frame()
     }
