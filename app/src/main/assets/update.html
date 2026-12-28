@@ -232,7 +232,7 @@ ITEMS=(j.items||[]).filter(x=>x.title);if(!ITEMS.length)ITEMS=[{tag:'إصلاح'
 $('#top h1').textContent='الجديد في '+s.version;$('.about h2').textContent=j.title||'تحديث جديد';$('.about p').textContent=j.intro||'';
 const ul=$('#next ul');ul.replaceChildren(...ITEMS.map((x,i)=>{const[n,col,ic]=tag(x.tag),li=el('li'),box=el('div');li.className='fx';li.style.cssText=`--d:${i+2};--k:${col}`;
 li.innerHTML=`<svg viewBox="0 0 24 24">${ic}</svg>`;box.append(el('b',x.title),el('span',x.text||n));li.append(box);return li}));
-const P=[['S','T'],['TS','ST'],['GGS','SGG'],['SGGS','GGSS'],['SGGGG','GGSGG'],['SGGSGG','GGSSGG'],['SGGSGGS','GGSGGGG'],['SGGGGSGG','GGSGGSGG'],['SGGSGGSGG','GGGGSGGGG'],['SGGGGSGGGG','GGSGGSGGGG']];
+const P=[['S','T'],['GG','TS'],['GGS','SGG'],['SGGS','GGSS'],['SGGGG','GGSGG'],['SGGSGG','GGSSGG'],['SGGSGGS','GGSGGGG'],['SGGGGSGG','GGSGGSGG'],['SGGSGGSGG','GGGGSGGGG'],['SGGGGSGGGG','GGSGGSGGGG']];
  const c=[...ul.children],v=Number(String(s.version).replace(/[^0-9]/g,''))%2;
  const p=(P[c.length-1]||[])[v]||'SGG'.repeat(c.length).slice(0,c.length).replace(/G$/,'S').replace(/SGS$/,'SSS');
  c.forEach((li,i)=>li.classList.add(...(p[i]==='S'?['strip']:p[i]==='T'?['tall']:[])));
