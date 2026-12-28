@@ -166,7 +166,7 @@ button:active{transform:scale(.98)}
 #dl::after{background-position:right center}
 #dl[data-s=load]{transition:--p .2s linear;background:linear-gradient(to left,#6c4ce6 var(--p),#2a1f55 var(--p))}
 #dl[data-s=busy]{background:#2a1f55}
-</style><style>@font-face{font-family:'Readex Pro';src:url(file:///android_res/font/readex.ttf)}html,body,main{background:transparent}.app,#open,#cover{display:none}.go #next{background:#000}.need #top s{display:none}.num path{fill:#fff;stroke:#fff;stroke-width:2;stroke-linejoin:round}.wait .fx,.wait .num{animation-play-state:paused!important}#next .hero,#next ul,#next .bot{transition:opacity .45s,transform .55s cubic-bezier(.5,0,.75,0),filter .45s}#next ul{transition-delay:.08s}#next .hero{transition-delay:.16s}#next.bye .hero{opacity:0;transform:translateY(-60px);filter:blur(10px)}#next.bye ul{opacity:0;transform:translateY(40px) scale(.96);filter:blur(10px)}#next.bye .bot{opacity:0;transform:translateY(90px)}</style><script>
+</style><style>@font-face{font-family:'Readex Pro';src:url(file:///android_res/font/readex.ttf)}html,body,main{background:transparent}.app,#open,#cover{display:none}.go #next{background:#000}.need #top s{display:none}.num path{fill:#fff;stroke:#fff;stroke-width:2;stroke-linejoin:round}.wait .fx,.wait .num{animation-play-state:paused!important}</style><script>
 const $=s=>document.querySelector(s),m=$('main'),sh=$('#sheet'),dl=$('#dl'),card=$('#card'),under=$('#under');
 const I=p=>`<path d="${p}"/>`;
 const TAG={'جديد':['#30d158',I('M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 16v5M16.5 18.5h5')],
@@ -198,7 +198,7 @@ $('#dim').onclick=later;
 const page=()=>{m.classList.remove('open');m.classList.add('go');Native.covered()};
 $('#go').onclick=page;
 let finished=false,leaving=false;
-dl.onclick=()=>{if(!melting)return Native.action();if(!finished||leaving)return;leaving=true;$('#next').classList.add('bye');Native.reveal();setTimeout(()=>{$('#next').style.opacity=0;setTimeout(()=>Native.later(),300)},600)};
+dl.onclick=()=>{if(!melting)return Native.action();if(!finished||leaving)return;leaving=true;Native.later()};
 function button(text,state,t){dl.dataset.s=state;dl.dataset.tag=t;const s=el('span',text);s.style.setProperty('--d',-(performance.now()%800)+'ms');dl.replaceChildren(s)}
 /* الرقم: محيطات من خط التطبيق */
 const svg=$('.num svg'),path=svg.querySelector('path'),N=120;

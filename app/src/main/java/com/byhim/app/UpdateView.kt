@@ -96,7 +96,14 @@ class UpdateView(context: Context) : FrameLayout(context) {
         @JavascriptInterface fun covered() { postDelayed({ if (isAttachedToWindow) onCovered(true) }, 600) }
         /** The page behind starts showing again while this one animates out. */
         @JavascriptInterface fun reveal() { post { onCovered(false) } }
-        @JavascriptInterface fun later() { post { onCovered(false); onSecondary() } }
+        @JavascriptInterface fun later() {
+            post {
+                onCovered(false)
+                web.animate().alpha(0f).scaleX(1.05f).scaleY(1.05f).setDuration(450)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withEndAction { onSecondary() }.start()
+            }
+        }
         @JavascriptInterface fun action() {
             post { if (state != State.DOWNLOADING && state != State.CHECKING && state != State.VERIFYING && state != State.INSTALLING) onPrimary() }
         }
