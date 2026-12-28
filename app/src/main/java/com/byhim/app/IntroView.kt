@@ -87,16 +87,26 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun check() {
-        if (checking) return
+        if (checking || checkLabel.startsWith("إنت")) return
         checking = true; checkLabel = "بيدوّر…"; post(spin)
         onCheck()
     }
 
+    /** The search stays visible long enough to be seen, and says what it found. */
     fun checked(result: Int) {
-        checking = false; removeCallbacks(spin)
-        checkLabel = if (result < 0) "مفيش نت، جرّب تاني" else "دوّر على تحديث"
-        if (result == 0 && !done && i == pages.size - 1) setDone(true)
-        invalidate()
+        postDelayed({
+            checking = false; removeCallbacks(spin)
+            checkLabel = when {
+                result < 0 -> "مفيش نت، جرّب تاني"
+                result == 0 -> "إنت على آخر نسخة $installed"
+                else -> "دوّر على تحديث"
+            }
+            invalidate()
+            if (result == 0) postDelayed({
+                checkLabel = "دوّر على تحديث"
+                if (!done && i == pages.size - 1) setDone(true) else invalidate()
+            }, 1800)
+        }, 1600)
     }
     private var lift = 0f
 
