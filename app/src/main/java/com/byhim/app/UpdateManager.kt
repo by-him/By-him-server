@@ -287,7 +287,7 @@ class UpdateManager(private val activity: Activity) {
 
     private fun fetch(url: String): ReleaseInfo? = try {
         val old = cache[url]
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        val connection = (URL("$url?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 12000
             setRequestProperty("Accept", "application/json")

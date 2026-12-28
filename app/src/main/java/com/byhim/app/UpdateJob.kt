@@ -49,7 +49,7 @@ class UpdateJob : JobService() {
     override fun onStopJob(params: JobParameters) = true
 
     private fun read(url: String): JSONObject {
-        val connection = URL(url).openConnection() as HttpURLConnection
+        val connection = URL("$url?t=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
         connection.connectTimeout = 12000
         connection.readTimeout = 12000
         connection.setRequestProperty("Cache-Control", "no-cache")
