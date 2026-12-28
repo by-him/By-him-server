@@ -335,7 +335,13 @@ class IntroView(context: Context) : View(context) {
             val roll = if (r < .5f) -r * 2 else (1 - r) * 2
             val side = if (current >= prev) 1f else -1f
             semi.color = alpha(Color.WHITE, t * abs(r - .5f) * 2)
-            c.drawText(word, k, k + 1, cursor, (1 - t) * 18 + roll * side * 30, semi)
+            // الدخول: الحروف جاية كبيرة ومتفرقة من فوق وتحت وبتتلمّ مكانها
+            val away = 1 - t
+            c.save()
+            c.translate(away * (cursor + widths[k] / 2 - total / 2) * 1.4f, away * if (k % 2 == 0) -90f else 90f)
+            c.scale(1 + away * 1.6f, 1 + away * 1.6f, cursor + widths[k] / 2, -14f)
+            c.drawText(word, k, k + 1, cursor, roll * side * 30, semi)
+            c.restore()
             cursor += widths[k]
         }
         c.restore()
