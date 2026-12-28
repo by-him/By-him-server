@@ -72,9 +72,27 @@ class UpdatePage(context: Context) : FrameLayout(context) {
     private var working = false
     private var fillAnimator: android.animation.ValueAnimator? = null
     private var isWide = false
+    private var theme = 0f
+
+    /** false = black neon (before and during), true = purple (after the update). */
+    fun themed(done: Boolean) {
+        android.animation.ValueAnimator.ofFloat(theme, if (done) 1f else 0f).apply {
+            duration = 700
+            addUpdateListener { theme = it.animatedValue as Float; hero.invalidate() }
+            start()
+        }
+    }
 
     init {
-        setBackgroundColor(Color.BLACK)
+        background = Fill { cv, r, p ->
+            cv.drawColor(Color.BLACK)
+            fun neon(x: Float, y: Float, color: Int) {
+                p.shader = RadialGradient(x, y, r.width() * .9f, color, color and 0x00ffffff, Shader.TileMode.CLAMP)
+                cv.drawRect(r, p)
+            }
+            neon(r.right, r.height() * .55f, c("#267b5cff"))
+            neon(r.left, r.bottom, c("#1f00e5ff"))
+        }
         layoutDirection = View.LAYOUT_DIRECTION_RTL
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         column.addView(hero, -1, -2)
@@ -193,17 +211,15 @@ class UpdatePage(context: Context) : FrameLayout(context) {
     fun items(items: List<Item>, version: String) {
         list.removeAllViews(); cards.clear()
         list.clipChildren = false; list.clipToPadding = false
-        // Each count has its own layout: B = one big card, S = strip, G = half of a row.
+        // Short cards sit side by side, long ones take the whole row. A lone half widens.
         val n = items.size
-        val pattern = when (n) {
-            1 -> "B"
-            2 -> "GG"
-            3 -> "SGG"
-            4 -> "SGGS"
-            5 -> "SGGGG"
-            else -> "SGG".repeat(n).take(n).let {
-                if (it.count { k -> k == 'G' } % 2 == 1) it.dropLast(1) + "S" else it
-            }
+        val pattern = CharArray(n) { 'S' }
+        var k = 0
+        fun short(x: Item) = x.title.length <= 18 && x.text.length <= 40
+        while (k < n) {
+            if (k + 1 < n && short(items[k]) && short(items[k + 1])) {
+                pattern[k] = 'G'; pattern[k + 1] = 'G'; k += 2
+            } else { if (n == 1) pattern[k] = 'B'; k++ }
         }
         val stretch = if (n <= 3) 1f else 0f
         var row: LinearLayout? = null
@@ -223,6 +239,19 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                 row = null
             }
         }
+    }
+
+    /** Every tag has its own silhouette: corners are top-left, top-right, bottom-right, bottom-left. */
+    private fun silhouette(tag: String, r: RectF): Path {
+        val k = when (tag) {
+            "بناء" -> floatArrayOf(14f, 14f, 44f, 44f)
+            "باك إند" -> floatArrayOf(10f, 48f, 10f, 48f)
+            "فرونت إند" -> floatArrayOf(48f, 48f, 48f, 8f)
+            "إصلاح" -> floatArrayOf(64f, 64f, 20f, 20f)
+            else -> floatArrayOf(56f, 20f, 56f, 20f)
+        }
+        val radii = FloatArray(8) { dp(k[it / 2]) }
+        return Path().apply { addRoundRect(r, radii, Path.Direction.CW) }
     }
 
     private fun card(item: Item, kind: Char): View {
@@ -255,7 +284,9 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         card.elevation = dp(14f)
         card.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(36f))
+                if (Build.VERSION.SDK_INT >= 30)
+                    outline.setPath(silhouette(item.tag, RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())))
+                else outline.setRoundRect(0, 0, view.width, view.height, dp(24f))
                 outline.alpha = 1f
             }
         }
@@ -267,26 +298,20 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         card.addView(title, -1, -2)
         card.addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6f) })
         card.background = Fill { cv, r, p ->
-            val round = dp(36f)
-            val shape = Path().apply { addRoundRect(r, round, round, Path.Direction.CW) }
+            val shape = silhouette(item.tag, r)
             val save = cv.save()
             cv.clipPath(shape)
-            // Same language as the header: deep purple, a colour spot and a glass circle.
-            p.shader = linear(r, 120f, intArrayOf(c("#3a1d8f"), c("#5b2a8c")), floatArrayOf(0f, 1f))
+            p.shader = linear(r, 160f, intArrayOf(c("#17141f"), c("#050407")), floatArrayOf(0f, 1f))
             cv.drawRect(r, p)
-            p.shader = RadialGradient(r.left, r.top, r.width() * .8f,
-                (key and 0x00ffffff) or 0x66000000, key and 0x00ffffff, Shader.TileMode.CLAMP)
+            p.shader = RadialGradient(r.left, r.top, r.width() * .9f,
+                (key and 0x00ffffff) or 0x40000000, key and 0x00ffffff, Shader.TileMode.CLAMP)
             cv.drawRect(r, p)
-            val cx = r.right - r.width() * .05f
-            val cy = r.bottom + r.width() * .18f
-            val radius = r.width() * .42f
-            p.shader = null; p.color = c("#1fffffff")
-            cv.drawCircle(cx, cy, radius, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = c("#66ffffff")
-            cv.drawCircle(cx, cy, radius, p)
+            p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = dp(3f)
+            p.color = key; p.alpha = 150
+            cv.drawPath(shape, p)
             if (glow > 0f) {
-                p.style = Paint.Style.FILL; p.color = key; p.alpha = (glow * 255).toInt()
-                cv.drawRect(r, p)
+                p.style = Paint.Style.FILL; p.color = key
+                cv.drawRect(r.left, r.bottom - r.height() * glow, r.right, r.bottom, p)
             }
             // Giant hollow icon, running off the left edge.
             val space = if (strip) r.height() else title.top.toFloat()
@@ -346,7 +371,9 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             background = Fill { cv, r, p ->
                 val round = floatArrayOf(0f, 0f, 0f, 0f, dp(36f), dp(36f), dp(36f), dp(36f))
                 val shape = Path().apply { addRoundRect(r, round, Path.Direction.CW) }
-                p.color = c("#3a1d8f"); cv.drawPath(shape, p)
+                p.shader = linear(r, 180f, intArrayOf(c("#000000"), c("#0d0a18")), floatArrayOf(0f, 1f))
+                cv.drawPath(shape, p)
+                p.shader = null
                 fun spot(x: Float, y: Float, rx: Float, ry: Float, color: Int) {
                     p.color = Color.BLACK
                     p.shader = RadialGradient(0f, 0f, 1f, color, color and 0x00ffffff, Shader.TileMode.CLAMP).apply {
@@ -354,8 +381,16 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                     }
                     cv.drawPath(shape, p)
                 }
-                spot(r.width() * .15f, 0f, r.width() * .9f, r.height() * .8f, c("#9964d2ff"))
-                spot(r.width(), r.height(), r.width() * .9f, r.height() * .9f, c("#99ff6482"))
+                // Faint neon on black.
+                spot(r.width() * .15f, 0f, r.width() * .9f, r.height() * .8f, c("#4d00e5ff"))
+                spot(r.width(), r.height(), r.width() * .9f, r.height() * .9f, c("#4db14cff"))
+                if (theme > 0f) {
+                    val a = (theme * 255).toInt()
+                    p.shader = null; p.color = c("#3a1d8f"); p.alpha = a; cv.drawPath(shape, p)
+                    fun tint(color: Int) = (color and 0x00ffffff) or ((Color.alpha(color) * theme).toInt() shl 24)
+                    spot(r.width() * .15f, 0f, r.width() * .9f, r.height() * .8f, tint(c("#9964d2ff")))
+                    spot(r.width(), r.height(), r.width() * .9f, r.height() * .9f, tint(c("#99ff6482")))
+                }
             }
             // Rounded bottom corners for everything inside, glass included.
             outlineProvider = object : android.view.ViewOutlineProvider() {

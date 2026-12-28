@@ -228,6 +228,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         melting = true
         val new = toVersion
         page.wide()
+        page.themed(false)
         page.texts("بنحدّث…", "من $old إلى $new")
         page.action("ثواني…", new)
         page.progress(1f, true)
@@ -241,6 +242,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
             page.texts("أهلاً في $new", "اتحدّثت من $old إلى $new، وكل حاجة جاهزة.")
             page.action("ادخل التطبيق", new)
             page.progress(1f, false)
+            page.themed(true)
             finished = true
         }
     }
