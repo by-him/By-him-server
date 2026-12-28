@@ -1,0 +1,265 @@
+@file:Suppress("DEPRECATION", "RestrictedApi")
+package com.byhim.app
+
+import android.content.Context
+import android.graphics.*
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import androidx.core.graphics.PathParser
+import kotlin.math.*
+
+private fun View.dp(v: Float) = v * resources.displayMetrics.density
+private fun View.px(v: Float) = dp(v).roundToInt()
+private fun c(hex: String) = Color.parseColor(hex)
+
+/** CSS linear-gradient(angle, ...) over a box. */
+private fun linear(r: RectF, deg: Float, colors: IntArray, stops: FloatArray): Shader {
+    val a = Math.toRadians(deg.toDouble())
+    val dx = sin(a).toFloat(); val dy = -cos(a).toFloat()
+    val half = (abs(r.width() * dx) + abs(r.height() * dy)) / 2
+    return LinearGradient(r.centerX() - dx * half, r.centerY() - dy * half,
+        r.centerX() + dx * half, r.centerY() + dy * half, colors, stops, Shader.TileMode.CLAMP)
+}
+
+private class Fill(val paint: (Canvas, RectF, Paint) -> Unit) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun draw(canvas: Canvas) { p.reset(); p.isAntiAlias = true; paint(canvas, RectF(bounds), p) }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: ColorFilter?) {}
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+private fun View.label(s: String, size: Float, weight: Int, color: Int) = TextView(context).also {
+    it.text = s
+    it.textSize = 0f
+    it.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, size)
+    it.setTextColor(color)
+    it.typeface = resources.getFont(R.font.readex)
+    it.fontVariationSettings = "'wght' $weight"
+    it.textDirection = View.TEXT_DIRECTION_RTL
+    it.gravity = Gravity.RIGHT
+    it.includeFontPadding = false
+    it.setLineSpacing(0f, 1.3f)
+}
+
+private val ICONS = mapOf(
+    "جديد" to ("#30d158" to "M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 16v5M16.5 18.5h5"),
+    "بناء" to ("#ffd60a" to "M3 21h18M6 21V8h8v13M14 12h4v9M9 11h2M9 15h2"),
+    "باك إند" to ("#ff453a" to "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h0M8 16.5h0"),
+    "فرونت إند" to ("#0a84ff" to "M3 5h18v14H3zM3 9h18M10 12l-2 2 2 2M14 12l2 2-2 2"),
+    "إصلاح" to ("#f2f2f7" to "M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a2.1 2.1 0 0 0 3 3l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.6-.6-.6-2.6z"),
+)
+private val PATTERNS = listOf("S T", "GG TS", "GGS SGG", "SGGS GGSS", "SGGGG GGSGG", "SGGSGG GGSSGG",
+    "SGGSGGS GGSGGGG", "SGGGGSGG GGSGGSGG", "SGGSGGSGG GGGGSGGGG", "SGGGGSGGGG GGSGGSGGGG")
+
+/** Native port of the #next page in update.html (hero, cards, button). */
+class UpdatePage(context: Context) : FrameLayout(context) {
+    class Item(val tag: String, val title: String, val text: String)
+
+    val number = VersionNumberView(context)
+    private val heading = label("", 18f, 700, Color.WHITE)
+    private val intro = label("", 12f, 300, c("#c7ffffff"))
+    private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val cards = ArrayList<Pair<View, (Boolean) -> Unit>>()
+    private val action = label("", 17f, 700, Color.WHITE)
+    private val badge = label("", 17f, 700, Color.WHITE)
+    val button = LinearLayout(context)
+    private val hero = Hero()
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(hero, -1, -2)
+        list.setPadding(px(12f), px(12f), px(12f), px(92f))
+        column.addView(list, -1, -2)
+        addView(ScrollView(context).apply { addView(column) }, -1, -1)
+
+        button.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        button.background = Fill { cv, r, p -> p.color = c("#6c4ce6"); cv.drawRoundRect(r, dp(31f), dp(31f), p) }
+        action.gravity = Gravity.CENTER
+        badge.gravity = Gravity.CENTER
+        badge.textDirection = View.TEXT_DIRECTION_LTR
+        badge.background = Fill { cv, r, p ->
+            p.color = c("#45ffffff")
+            cv.drawRect(r.right - dp(1f), r.height() * .25f, r.right, r.height() * .75f, p)
+        }
+        button.addView(action, LinearLayout.LayoutParams(0, -1, 7f))
+        button.addView(badge, LinearLayout.LayoutParams(0, -1, 3f))
+        addView(button, LayoutParams(-1, px(62f), Gravity.BOTTOM).apply { setMargins(px(24f), 0, px(24f), px(18f)) })
+    }
+
+    fun texts(title: String, body: String) { heading.text = title; intro.text = body }
+    fun action(text: String, tag: String) { action.text = text; badge.text = tag }
+
+    fun melt(old: String, new: String, onDone: () -> Unit) {
+        number.melt(old, new, onDone)
+        val end = SystemClock.uptimeMillis() + 4200
+        fun frame() { hero.invalidate(); if (SystemClock.uptimeMillis() < end) postOnAnimation { frame() } }
+        frame()
+    }
+
+    /** Lights the first [count] cards. */
+    fun lit(count: Int) = cards.forEachIndexed { i, card -> card.second(i < count) }
+
+    fun items(items: List<Item>, version: String) {
+        list.removeAllViews(); cards.clear()
+        val v = (version.filter { it.isDigit() }.toLongOrNull() ?: 0L) % 2
+        val pattern = PATTERNS.getOrNull(items.size - 1)?.split(" ")?.get(v.toInt())
+            ?: "SGG".repeat(items.size).take(items.size).replace(Regex("G$"), "S").replace(Regex("SGS$"), "SSS")
+        var row: LinearLayout? = null
+        items.forEachIndexed { i, item ->
+            val half = pattern[i] == 'G'
+            val card = card(item, pattern[i])
+            if (!half) {
+                list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
+                row = null
+            } else if (row == null) {
+                row = LinearLayout(context).also {
+                    list.addView(it, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(10f) })
+                    it.addView(card, LinearLayout.LayoutParams(0, -1, 1f))
+                }
+            } else {
+                row!!.addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = px(10f) })
+                row = null
+            }
+        }
+    }
+
+    private fun card(item: Item, kind: Char): View {
+        val (hex, data) = ICONS[item.tag] ?: ICONS.getValue("جديد")
+        val key = c(hex)
+        var on = false
+        val strip = kind == 'S'
+        val path = PathParser.createPathFromPathData(data)
+        val icon = object : View(context) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1.8f
+                strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            }
+            override fun onDraw(cv: Canvas) {
+                p.color = if (on) c("#12101a") else key
+                cv.scale(width / 24f, height / 24f); cv.drawPath(path, p)
+            }
+        }
+        val title = label(item.title, 16f, 500, Color.WHITE)
+        val sub = label(item.text.ifEmpty { item.tag }, 14f, 300, c("#8e8e93"))
+        val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(sub) }
+        val card = LinearLayout(context)
+        card.orientation = if (strip) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        card.gravity = if (strip) Gravity.CENTER_VERTICAL else Gravity.RIGHT
+        card.addView(icon, px(32f), px(32f))
+        if (!strip) card.addView(Space(context), LinearLayout.LayoutParams(1, px(14f), 1f))
+        card.addView(words, LinearLayout.LayoutParams(if (strip) 0 else -1, -2, if (strip) 1f else 0f)
+            .apply { if (strip) marginStart = px(14f) })
+        if (kind == 'T') card.minimumHeight = px(180f)
+        card.background = Fill { cv, r, p ->
+            if (on) p.color = key else {
+                val mix = Color.rgb((Color.red(key) * .24f + 28 * .76f).toInt(),
+                    (Color.green(key) * .24f + 28 * .76f).toInt(), (Color.blue(key) * .24f + 30 * .76f).toInt())
+                p.shader = linear(r, 160f, intArrayOf(mix, c("#1c1c1e")), floatArrayOf(0f, .75f))
+            }
+            val round = if (strip) r.height() / 2 else dp(30f)
+            cv.drawRoundRect(r, round, round, p)
+        }
+        val h = px(if (strip) 22f else 18f); val t = px(if (strip) 16f else 18f)
+        card.setPadding(h, t, h, t)
+        cards.add(card to { value: Boolean ->
+            on = value
+            title.setTextColor(if (on) c("#12101a") else Color.WHITE)
+            sub.setTextColor(c(if (on) "#d912101a" else "#8e8e93"))
+            card.invalidate(); icon.invalidate()
+        })
+        return card
+    }
+
+    private inner class Hero : FrameLayout(context) {
+        private val brand = label("BY HIM", 17f, 400, c("#b3ffffff"))
+        private val about = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        private val node = if (Build.VERSION.SDK_INT >= 31) RenderNode("glass") else null
+        private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        init {
+            setWillNotDraw(false)
+            brand.typeface = resources.getFont(R.font.anton); brand.letterSpacing = .08f
+            brand.fontVariationSettings = null
+            listOf(heading to "#ffffff", intro to "#59ffffff").forEach { (view, bar) ->
+                view.setPadding(0, 0, px(13f), 0)
+                view.background = Fill { cv, r, p -> p.color = c(bar); cv.drawRect(r.right - dp(3f), 0f, r.right, r.bottom, p) }
+            }
+            about.addView(heading, -1, -2)
+            about.addView(intro, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8f) })
+            addView(number)
+            addView(brand, LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT))
+            addView(about, LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT))
+            background = Fill { cv, r, p ->
+                val round = floatArrayOf(0f, 0f, 0f, 0f, dp(36f), dp(36f), dp(36f), dp(36f))
+                val shape = Path().apply { addRoundRect(r, round, Path.Direction.CW) }
+                p.color = c("#3a1d8f"); cv.drawPath(shape, p)
+                fun spot(x: Float, y: Float, rx: Float, ry: Float, color: Int) {
+                    p.color = Color.BLACK
+                    p.shader = RadialGradient(0f, 0f, 1f, color, color and 0x00ffffff, Shader.TileMode.CLAMP).apply {
+                        setLocalMatrix(Matrix().apply { setScale(rx * .6f, ry * .6f); postTranslate(x, y) })
+                    }
+                    cv.drawPath(shape, p)
+                }
+                spot(r.width() * .15f, 0f, r.width() * .9f, r.height() * .8f, c("#9964d2ff"))
+                spot(r.width(), r.height(), r.width() * .9f, r.height() * .9f, c("#99ff6482"))
+            }
+            clipToOutline = false
+        }
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val w = MeasureSpec.getSize(widthSpec)
+            val inset = rootWindowInsets?.systemWindowInsetTop ?: 0
+            val nw = min(w - px(48f), px(400f))
+            val nh = nw * 210 / 340
+            val screen = resources.displayMetrics.heightPixels
+            val h = max(inset + px(110f) + nh, (screen * .37f).toInt().coerceIn(px(240f), px(310f)))
+            number.layoutParams = LayoutParams(nw, nh, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { topMargin = inset + px(92f) + (h - inset - px(110f) - nh) / 2 }
+            (brand.layoutParams as LayoutParams).setMargins(px(20f), inset + px(23f), 0, 0)
+            (about.layoutParams as LayoutParams).apply { width = (w * .56f).toInt(); setMargins(0, inset + px(18f), px(18f), 0) }
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            val w = width.toFloat(); val h = height.toFloat()
+            if (Build.VERSION.SDK_INT >= 31 && node != null && canvas.isHardwareAccelerated) {
+                node.setPosition(0, 0, width, height)
+                val rec = node.beginRecording()
+                background.draw(rec)
+                rec.translate(number.left.toFloat(), number.top.toFloat())
+                number.draw(rec)
+                node.endRecording()
+                node.setRenderEffect(RenderEffect.createBlurEffect(dp(3f), dp(3f), Shader.TileMode.CLAMP))
+            }
+            circle(canvas, w * .97f, w * 1.52f - w * 1.05f, h - dp(92f), 215f,
+                intArrayOf(c("#b3e3c8ff"), c("#66a77bff"), c("#00a77bff")), floatArrayOf(0f, .24f, .6f))
+            circle(canvas, w, -w * .5f, h - dp(138f), 155f,
+                intArrayOf(c("#e6c4fff4"), c("#b36fe3db"), c("#8063bdf0"), c("#407d6bff"), c("#007d6bff")),
+                floatArrayOf(0f, .14f, .30f, .48f, .68f))
+        }
+
+        private fun circle(cv: Canvas, width: Float, left: Float, top: Float, angle: Float, colors: IntArray, stops: FloatArray) {
+            val d = width * if (angle == 155f) 1.22f else 1.08f
+            val r = RectF(left, top, left + d, top + d)
+            val save = cv.save()
+            cv.clipRect(0f, 0f, this.width.toFloat(), height.toFloat())
+            cv.clipPath(Path().apply { addOval(r, Path.Direction.CW) })
+            if (Build.VERSION.SDK_INT >= 31 && node != null && cv.isHardwareAccelerated) cv.drawRenderNode(node)
+            glass.reset(); glass.isAntiAlias = true
+            glass.shader = linear(r, angle, colors, stops)
+            cv.drawOval(r, glass)
+            glass.shader = linear(r, 160f, intArrayOf(c("#d9ffffff"), c("#00ffffff")), floatArrayOf(0f, .5f))
+            glass.style = Paint.Style.STROKE; glass.strokeWidth = dp(3f)
+            cv.drawOval(r, glass)
+            cv.restoreToCount(save)
+        }
+    }
+}
