@@ -125,8 +125,16 @@ class IntroView(context: Context) : View(context) {
     }.getOrNull()
 
     private fun showsNotes(n: Int) = n == pages.size - 1 && notes != null
-    private val soon = listOf("قريب" to "المحاضرات", "قريب" to "الامتحانات", "قريب" to "المساعد JIN")
-    private fun rows(n: Int) = if (n == pages.size) soon else if (showsNotes(n)) notes else null
+    private val soon = listOf("قريب" to "محاضراتك مترتبة في مكانها",
+        "قريب" to "امتحانات ومراجعة أغلاطك", "قريب" to "JIN يشرحلك خطوة خطوة")
+    // صفحة التحديثات قبل ما يبقى فيه "آخر تحديث" متسجل
+    private val updateInfo get() = listOf("تنبيه" to "إشعار أول ما ينزل تحديث",
+        "سهل" to "بيتثبّت من جوه التطبيق", "نسختك" to "الإصدار $installed")
+    private fun rows(n: Int) = when (n) {
+        pages.size -> soon
+        pages.size - 1 -> notes ?: updateInfo
+        else -> null
+    }
 
     private fun titleA(n: Int) = if (showsNotes(n)) "الجديد" else if (n == pages.size) "لسه التطبيق" else pages[n].a
     private fun titleB(n: Int) = if (showsNotes(n)) "في $installed" else if (n == pages.size) "في البناء" else pages[n].b
@@ -362,7 +370,7 @@ class IntroView(context: Context) : View(context) {
         title(c, current, titleY, right, size, entry, dir, false)
         body(c, current, descTop, entry - .14f, dir, false)
 
-        if (!done) controls(c, time, age, step, barY)
+        if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
         c.restore()
         if (!done && !held && age > 2.4f) {
             progress = min(1f, progress + step / 360f)
@@ -443,12 +451,13 @@ class IntroView(context: Context) : View(context) {
         val targets = shapes[current]
         if (shown <= 0f || targets.isEmpty()) return
         val clock = time % 1_000_000
+        val up = lift * .5f // الرسمة تطلع لفوق مع الكروت علشان متدخلش في العنوان
         val damp = .85f.pow(step)
         val spot = PointF()
         dots.forEachIndexed { k, p ->
             val q = targets[k % targets.size]
             p.vx += (q.x + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
-            p.vy += (q.y + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
+            p.vy += (q.y - up + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
             finger?.let {
                 val dx = p.x - it.x; val dy = p.y - it.y; val s = dx * dx + dy * dy
                 if (s < 4900) { val f = (4900 - s) / 4900 * 3 * step / max(sqrt(s), 1f); p.vx += dx * f; p.vy += dy * f }
@@ -508,6 +517,18 @@ class IntroView(context: Context) : View(context) {
         if (i < pages.size - 1) glass(c, ease((age - 2.05f) / .7f))
     }
 
+    /** صفحة "في البناء": من غير الزرار ده الطالب بيقف قدام شاشة مفيهاش أي حاجة يعملها. */
+    private fun doneButton(c: Canvas, time: Long, barY: Float) {
+        val a = ease((time - changed) / 700f)
+        val r = RectF(24f, barY - 26, w - 24, barY + 26)
+        paint.shader = null; paint.color = alpha(pages.last().color, .85f * a)
+        c.drawRoundRect(r, 26f, 26f, paint)
+        semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
+        semi.color = alpha(Color.WHITE, a)
+        c.drawText(checkLabel, r.centerX(), barY + 5, semi)
+        ripple(c, r, time)
+    }
+
     private val frost = Glass()
     private val skip = RectF()
 
@@ -554,7 +575,10 @@ class IntroView(context: Context) : View(context) {
                 held = false; finger = null
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
-                if (done) return true
+                if (done) {
+                    if (tap && downY > controls) { buzz(); check() }
+                    return true
+                }
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
