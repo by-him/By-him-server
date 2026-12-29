@@ -176,7 +176,9 @@ class VersionNumberView(context: Context) : View(context) {
         val (cx, cy) = mid(main)
         val liquid = u * (1 - v)
         val ys = (0 until N).map { main[it * 2 + 1] }
-        val radius = (ys.maxOf { it } - ys.minOf { it }) * .28f
+        val xs = (0 until N).map { main[it * 2] }
+        // The drop never gets wider than its digit, or it would run past the frame and be cut off.
+        val radius = min((ys.maxOf { it } - ys.minOf { it }) * .28f, (xs.maxOf { it } - xs.minOf { it }) / 2)
         var o = FloatArray(N * 2)
         for (j in 0 until N) {
             val w = j.toFloat() / N * PI.toFloat() * 2 - PI.toFloat() / 2
