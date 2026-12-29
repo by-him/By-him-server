@@ -88,26 +88,15 @@ class UpdateManager(private val activity: Activity) {
     /** The intro page draws the update; null when there is nothing to show. */
     var onShow: (UpdateView?) -> Unit = {}
 
-    /** Set by updateNow(): the next screen starts downloading by itself. */
-    private var startNow = false
+    /** Set by openUpdate(): the next screen opens on the update page. */
+    private var openPage = false
 
-    fun updateNow() {
+    /** A notification tap: show the page only. Nothing downloads until the student presses. */
+    fun openUpdate() {
         skippedVersion = 0
-        startNow = true
+        openPage = true
         val screen = view
-        if (screen != null) begin(screen) else checkForUpdate()
-    }
-
-    private fun begin(screen: UpdateView) {
-        startNow = false
-        screen.openNow()
-        when (screen.state) {
-            UpdateView.State.AVAILABLE -> startDownload()
-            UpdateView.State.FAILED -> retry()
-            UpdateView.State.READY -> install()
-            UpdateView.State.PERMISSION -> openPermission()
-            else -> {}
-        }
+        if (screen != null) { openPage = false; screen.openNow() } else checkForUpdate()
     }
 
     /** True while another full screen is on top; the update screen waits. */
@@ -276,10 +265,10 @@ class UpdateManager(private val activity: Activity) {
             } finally {
                 checking.set(false)
                 main.post {
-                    if (startNow && offline && view == null && !activity.isFinishing) {
+                    if (openPage && offline && view == null && !activity.isFinishing) {
                         Toast.makeText(activity, "مفيش اتصال، اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
                     }
-                    startNow = false // nothing to start: do not start something later
+                    openPage = false // nothing to open: do not open something later
                 }
             }
         }
@@ -362,7 +351,7 @@ class UpdateManager(private val activity: Activity) {
         }
         view = screen
         onShow(screen)
-        if (startNow) begin(screen)
+        if (openPage) { openPage = false; screen.openNow() }
     }
 
     /** Reads update.json again: a newer release may have replaced the one on screen. */

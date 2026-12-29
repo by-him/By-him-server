@@ -104,22 +104,41 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         addView(ScrollView(context).apply { isFillViewport = true; addView(column) }, -1, -1)
 
         button.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        // Glass like the header: its colours, the two bubbles and a lit edge.
         action.background = Fill { cv, r, p ->
-            val round = dp(31f)
+            val round = r.height() / 2
             val shape = Path().apply { addRoundRect(r, round, round, Path.Direction.CW) }
-            p.color = c("#2a1f55")
-            cv.drawPath(shape, p)
-            // The header's colours; while downloading they fill from the right.
+            cv.save()
+            cv.clipPath(shape)
+            p.color = c("#f214102b")
+            cv.drawRect(r, p)
+            // While downloading the colours fill from the right.
             val part = if (working) 0f else fill
-            if (part > 0f) {
-                cv.save()
-                cv.clipPath(shape)
-                p.color = Color.BLACK
-                p.shader = linear(r, 100f, intArrayOf(c("#3a1d8f"), c("#7b5cff")), floatArrayOf(0f, 1f))
-                cv.drawRect(r.right - r.width() * part, r.top, r.right, r.bottom, p)
-                cv.restore()
-                p.shader = null
+            cv.save()
+            cv.clipRect(r.right - r.width() * part, r.top, r.right, r.bottom)
+            p.color = Color.BLACK
+            p.shader = linear(r, 100f, intArrayOf(c("#d93a1d8f"), c("#d97b5cff"), c("#cc4a9fe8")), floatArrayOf(0f, .55f, 1f))
+            cv.drawRect(r, p)
+            cv.restore()
+            fun bubble(x: Float, y: Float, radius: Float, from: Int, to: Int) {
+                val box = RectF(x - radius, y - radius, x + radius, y + radius)
+                p.style = Paint.Style.FILL; p.color = Color.BLACK
+                p.shader = linear(box, 155f, intArrayOf(from, to), floatArrayOf(0f, .85f))
+                cv.drawOval(box, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f)
+                p.shader = linear(box, 160f, intArrayOf(c("#b3ffffff"), c("#00ffffff")), floatArrayOf(0f, .6f))
+                cv.drawOval(box, p)
+                p.style = Paint.Style.FILL
             }
+            bubble(r.left + r.height() * .35f, r.bottom, r.height() * .8f, c("#b3c4fff4"), c("#1a63bdf0"))
+            bubble(r.right - r.height() * .2f, r.top, r.height() * .7f, c("#99e3c8ff"), c("#1aa77bff"))
+            p.shader = linear(r, 180f, intArrayOf(c("#59ffffff"), c("#00ffffff")), floatArrayOf(0f, .5f))
+            cv.drawRect(r, p)
+            cv.restore()
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f); p.color = Color.BLACK
+            p.shader = linear(r, 160f, intArrayOf(c("#e6ffffff"), c("#26ffffff"), c("#806fe3db")), floatArrayOf(0f, .5f, 1f))
+            val edge = dp(.75f)
+            cv.drawRoundRect(r.left + edge, r.top + edge, r.right - edge, r.bottom - edge, round, round, p)
         }
         button.isClickable = true
         button.setOnTouchListener { v, e ->
@@ -131,14 +150,20 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         badge.gravity = Gravity.CENTER
         badge.textDirection = View.TEXT_DIRECTION_LTR
         badge.setTextColor(Color.WHITE)
+        // The next version, in a glass pill of the same colours.
         badge.background = Fill { cv, r, p ->
             val round = r.height() / 2
-            p.style = Paint.Style.FILL; p.color = c("#0d0a18")
+            p.style = Paint.Style.FILL; p.color = c("#f214102b")
             cv.drawRoundRect(r, round, round, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = dp(2f); p.color = c("#7b5cff")
-            val edge = dp(1f)
+            p.color = Color.BLACK
+            p.shader = linear(r, 155f, intArrayOf(c("#b36fe3db"), c("#9963bdf0"), c("#cc7d6bff")), floatArrayOf(0f, .45f, 1f))
+            cv.drawRoundRect(r, round, round, p)
+            p.shader = linear(r, 180f, intArrayOf(c("#66ffffff"), c("#00ffffff")), floatArrayOf(0f, .5f))
+            cv.drawRoundRect(r, round, round, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f)
+            p.shader = linear(r, 160f, intArrayOf(c("#e6ffffff"), c("#33ffffff")), floatArrayOf(0f, 1f))
+            val edge = dp(.75f)
             cv.drawRoundRect(r.left + edge, r.top + edge, r.right - edge, r.bottom - edge, round, round, p)
-            p.style = Paint.Style.FILL
         }
         button.addView(action, LinearLayout.LayoutParams(0, -1, 7f))
         button.addView(badge, LinearLayout.LayoutParams(0, -1, 3f).apply { marginStart = px(10f) })

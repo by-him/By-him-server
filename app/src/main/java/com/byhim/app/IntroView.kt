@@ -10,21 +10,24 @@ import android.view.MotionEvent
 import android.view.View
 import kotlin.math.*
 
-private class Page(val a: String, val b: String, val desc: String, val color: Int, val tint: Int, val g: List<Int>)
-private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
+private class Page(val a: String, val b: String, val desc: String, val color: Int)
 
+// كل الألوان من عيلة واحدة (بنفسجي ← أزرق ← تركواز) فالخلفية ثابتة الطابع
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
-        0xFF7C5CFF.toInt(), 0xFFE4DCFF.toInt(), hex("c9b8ff 7c5cff 3b1fb8 6d4aff 3a1e9e 140a45")),
+        0xFF7B5CFF.toInt()),
     Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
-        0xFFFF6B35.toInt(), 0xFFFFE0D1.toInt(), hex("ffd9b8 ff7a45 b8321a ff6b35 a82c12 3d0d06")),
+        0xFF5E6BFF.toInt()),
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
-        0xFF00B67A.toInt(), 0xFFCFFBE9.toInt(), hex("c4ffe6 1fd99a 047857 10b981 046c4e 022c22")),
+        0xFF3F86FF.toInt()),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFF1FA2FF.toInt(), 0xFFD3EEFF.toInt(), hex("cdf0ff 38bdf8 0b5fb8 1fa2ff 0a4f9c 05204a")),
+        0xFF22A7F0.toInt()),
     // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
-        0xFFE6399B.toInt(), 0xFFFFD6EC.toInt(), hex("ffd1ea ff5cb3 a81e74 e6399b 8a1760 3a0828")))
+        0xFF9A5CFF.toInt()))
+
+/** لون رسمة وصفحة "في البناء". */
+private const val BUILDING = 0xFF19B8D4.toInt()
 
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
@@ -35,7 +38,7 @@ class IntroView(context: Context) : View(context) {
     }
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = IntroDots(face)
+    private val art = IntroDots()
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
@@ -52,6 +55,7 @@ class IntroView(context: Context) : View(context) {
     private var prev = 0
     private var lineEnd = 0f
     private var finger: PointF? = null
+    private var artBottom = 0f
     private var ripX = 0f; private var ripY = 0f; private var ripAt = 0L
 
     private fun ease(t: Float) = 1 - (1 - t.coerceIn(0f, 1f)).pow(4)
@@ -152,7 +156,7 @@ class IntroView(context: Context) : View(context) {
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         if (nw / d < 100 || nh / d < 100) return // مقاس صفر أو صغير جدًا بيقفل التطبيق
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
-        backs = pages.mapIndexed { n, page -> back(page, n) }
+        backs = pages.map { back(it.color) }
         buildLayouts()
         describe()
     }
@@ -171,20 +175,18 @@ class IntroView(context: Context) : View(context) {
         }
     }
 
-    private fun back(page: Page, n: Int): Bitmap {
+    /** نفس التدرّج في كل الصفحات، واللي بيتغير لونه بس. */
+    private fun back(color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); val g = page.g
+        val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-        fun fill(s: Shader) { p.shader = s; c.drawRect(0f, 0f, w, h, p) }
-        fun oval(x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float) =
-            fill(RadialGradient(0f, 0f, 1f, intArrayOf(color, color, alpha(color, 0f)), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
-                .apply { setLocalMatrix(Matrix().apply { setScale(w * rx, h * ry); postTranslate(w * x, h * y) }) })
-        fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(g[3], g[4], g[5], Color.BLACK), floatArrayOf(0f, .25f, .5f, .74f), Shader.TileMode.CLAMP))
-        oval(.5f, .29f, .9f, .27f, g[2], .3f)
-        oval(.05f, .03f, .75f, .30f, g[1], 0f)
-        oval(.95f, .10f, .70f, .28f, g[0], 0f)
-        fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
-        fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
+        fun shade(k: Float) = Color.rgb((Color.red(color) * k + 6 * (1 - k)).toInt(),
+            (Color.green(color) * k + 5 * (1 - k)).toInt(), (Color.blue(color) * k + 18 * (1 - k)).toInt())
+        p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(shade(.62f), shade(.36f), shade(.08f), shade(0f)),
+            floatArrayOf(0f, .36f, .68f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        p.shader = RadialGradient(w / 2, h * .3f, w * .85f, alpha(color, .45f), alpha(color, 0f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
         return bmp
     }
 
@@ -225,7 +227,7 @@ class IntroView(context: Context) : View(context) {
         lift = if (lift == 0f) extra else lift + (extra - lift) * (1 - .8f.pow(step))
         val descTop = barY - 50 - lift
         val titleY = descTop - 24
-        val brandY = titleY - 52
+        val brandY = titleY - 54
         val right = w - 42
 
         // الخلفية: تنور بعد ما الاسم يقرب يوصل
@@ -235,9 +237,16 @@ class IntroView(context: Context) : View(context) {
         image.alpha = (light * (if (old != i) cross else 1f) * 255).toInt()
         c.drawBitmap(backs[i], null, screen, image)
 
-        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 34
-        val artEnd = brandY - 6
-        art.draw(c, current, time, step, w / 2, artTop + (artEnd - artTop) * .5f, min(w * .94f, artEnd - artTop) / 100,
+        // الرسمة من تحت زرار "تخطي" بمسافة مريحة لحد قبل BY HIM بشوية
+        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 68
+        val artEnd = max(brandY - 24, artTop)
+        // بتملا المساحة، ولو الشاشة نسبتها مختلفة بتتمط بحد أقصى 20% علشان متبوظش
+        val unit = min((w - 16) / 100, (artEnd - artTop) / IntroArt.HIGH)
+        val artW = min(w - 16, unit * 120)
+        val artH = min(artEnd - artTop, artW / 100 * IntroArt.HIGH * 1.2f)
+        artBottom = artEnd
+        art.draw(c, current, if (current == pages.size) BUILDING else pages[current].color, time, step, w / 2,
+            artTop + (artEnd - artTop) * .5f, artW, artH,
             if (changed == 0L) age - 1.35f else (time - changed) / 1000f, smooth((age - 1.35f) / .6f), finger)
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
         val size = (w * .086f).coerceIn(26f, 34f) - 1f
@@ -480,7 +489,7 @@ class IntroView(context: Context) : View(context) {
         val x = e.x / d; val y = e.y / d
         val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 92
         when (e.action) {
-            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < h * .6f) finger = PointF(x, y) }
+            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < artBottom) finger = PointF(x, y) }
             MotionEvent.ACTION_MOVE -> if (finger != null) finger = PointF(x, y)
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
             MotionEvent.ACTION_UP -> {
