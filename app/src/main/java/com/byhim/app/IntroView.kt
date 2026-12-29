@@ -213,50 +213,48 @@ class IntroView(context: Context) : View(context) {
             moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
             quadTo(x, y, x - r, y); quadTo(x, y, x, y - r)
         }, fill)
+        fun ring(x: Float, y: Float, r: Float, width: Float) { line.strokeWidth = width; c.drawCircle(x, y, r, line) }
         when (n) {
-            0 -> { // كاب التخرج
-                c.drawPath(Path().apply { moveTo(-30f, 0f); lineTo(0f, 13f); lineTo(30f, 0f); lineTo(30f, 24f); quadTo(0f, 46f, -30f, 24f); close() }, fill)
-                cut(true); stroke(7f, -52f, -12f, 0f, 11f, 52f, -12f); cut(false)
-                poly(0f, -36f, 52f, -13f, 0f, 10f, -52f, -13f)
-                stroke(4.5f, 43f, -13f, 43f, 20f); poly(39f, 18f, 47f, 18f, 50f, 36f, 36f, 36f)
-            }
-            1 -> { // هدف وسهم
-                line.strokeWidth = 9f; c.drawCircle(-4f, 4f, 41f, line); c.drawCircle(-4f, 4f, 23f, line)
-                c.drawCircle(-4f, 4f, 8f, fill)
-                cut(true); stroke(18f, -4f, 4f, 46f, -46f); cut(false)
-                stroke(6f, -4f, 4f, 42f, -42f); poly(-6f, 6f, 0f, -12f, 12f, 0f)
-                stroke(5f, 35f, -49f, 34f, -34f, 49f, -35f); stroke(5f, 43f, -55f, 42f, -42f, 55f, -43f)
-            }
-            2 -> { // JIN ولمعات
-                val t = Paint(fill).apply { typeface = face; textAlign = Paint.Align.CENTER }
-                t.textSize = 54f; t.fontVariationSettings = "'wght' 700"; c.drawText("JIN", 0f, 21f, t)
-                spark(36f, -38f, 17f); spark(19f, -49f, 7f); spark(-37f, 38f, 11f)
-            }
-            4 -> { // صح جوه دايرة: آخر تحديث
-                line.strokeWidth = 9f; c.drawCircle(0f, 0f, 40f, line)
-                stroke(11f, -18f, 1f, -5f, 14f, 20f, -13f)
-            }
-            5 -> { // ترس: تحت البناء
-                line.strokeWidth = 15f; c.drawCircle(0f, 0f, 24f, line)
-                for (j in 0 until 8) {
-                    val a = j * PI.toFloat() / 4
-                    stroke(13f, cos(a) * 31, sin(a) * 31, cos(a) * 42, sin(a) * 42)
-                }
-            }
-            else -> { // كاس ونجمة
-                c.drawPath(Path().apply { moveTo(-27f, -42f); lineTo(27f, -42f); lineTo(25f, -20f); quadTo(21f, 8f, 0f, 12f); quadTo(-21f, 8f, -25f, -20f); close() }, fill)
-                line.strokeWidth = 6.5f
-                for (q in listOf(1f, -1f)) c.drawPath(Path().apply { moveTo(q * 26, -35f); cubicTo(q * 52, -38f, q * 46, -4f, q * 19, 0f) }, line)
-                c.drawRect(-6f, 9f, 6f, 29f, fill); poly(-17f, 28f, 17f, 28f, 23f, 44f, -23f, 44f)
-                cut(true)
-                c.drawPath(Path().apply {
-                    for (j in 0 until 10) {
-                        val a = j * PI.toFloat() / 5 - PI.toFloat() / 2; val r = if (j % 2 == 1) 6f else 14f
-                        if (j == 0) moveTo(cos(a) * r, -20 + sin(a) * r) else lineTo(cos(a) * r, -20 + sin(a) * r)
-                    }
-                    close()
+            0 -> { // كتاب مفتوح
+                for (q in listOf(1f, -1f)) c.drawPath(Path().apply {
+                    moveTo(q * 3, -20f); quadTo(q * 26, -36f, q * 52, -26f); lineTo(q * 52, 28f)
+                    quadTo(q * 26, 18f, q * 3, 34f); close()
                 }, fill)
+                cut(true)
+                for (q in listOf(1f, -1f)) for (row in 0..2) stroke(3.5f, q * 13, -12f + row * 13, q * 42, -16f + row * 13)
                 cut(false)
+                spark(0f, -40f, 10f)
+            }
+            1 -> { // عدسة بتدوّر على الغلطة
+                ring(-8f, -8f, 32f, 9f); stroke(12f, 17f, 17f, 42f, 42f)
+                stroke(8f, -22f, -8f, -12f, 3f, 8f, -20f)
+            }
+            2 -> { // فقاعة JIN وهو بيكتب
+                line.strokeWidth = 6f; c.drawRoundRect(-50f, -40f, 50f, 30f, 22f, 22f, line)
+                poly(-30f, 29f, -12f, 29f, -34f, 47f)
+                val t = Paint(fill).apply { typeface = face; textAlign = Paint.Align.CENTER; textSize = 34f; fontVariationSettings = "'wght' 700" }
+                c.drawText("JIN", 0f, 1f, t)
+                for (q in -1..1) c.drawCircle(q * 17f, 17f, 5.5f, fill)
+            }
+            3 -> { // أعمدة التقدم
+                listOf(20f, 38f, 56f, 76f).forEachIndexed { k, tall -> c.drawRoundRect(-48f + k * 26, 40f - tall, -30f + k * 26, 40f, 6f, 6f, fill) }
+                stroke(4f, -52f, 48f, 52f, 48f)
+            }
+            4 -> { // موبايل بينزّل التحديث
+                line.strokeWidth = 6f; c.drawRoundRect(-30f, -50f, 30f, 50f, 12f, 12f, line)
+                stroke(5f, -8f, -40f, 8f, -40f)
+                stroke(9f, 0f, -22f, 0f, 14f); stroke(9f, -13f, 2f, 0f, 16f, 13f, 2f)
+                stroke(6f, -14f, 33f, 14f, 33f)
+            }
+            else -> { // ترسين شغالين: تحت البناء
+                fun gear(x: Float, y: Float, r: Float, teeth: Int) {
+                    ring(x, y, r - 7, r * .34f)
+                    for (k in 0 until teeth) {
+                        val a = k * 2 * PI.toFloat() / teeth
+                        stroke(r * .3f, x + cos(a) * (r - 4), y + sin(a) * (r - 4), x + cos(a) * (r + 3), y + sin(a) * (r + 3))
+                    }
+                }
+                gear(-16f, 10f, 30f, 9); gear(30f, -27f, 18f, 7)
             }
         }
         val px = IntArray(bw * bh)
@@ -336,8 +334,12 @@ class IntroView(context: Context) : View(context) {
         image.alpha = (light * (if (old != i) cross else 1f) * 255).toInt()
         c.drawBitmap(backs[i], null, screen, image)
 
-        drawDots(c, time, step, smooth((age - 1.35f) / .6f))
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
+        val tileH = if (h < 720) 46f else 60f
+        val tilesTop = brandY - 24 - tileH
+        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 54
+        drawDots(c, time, step, smooth((age - 1.35f) / .6f), artTop, tilesTop - 8, since)
+        tiles(c, tilesTop, tileH, since, time)
         val size = (w * .074f).coerceIn(22f, 28f)
         fun bar(top: Float, end: Float, a: Float) {
             if (end - top < 1f || a <= 0f) return
@@ -413,7 +415,7 @@ class IntroView(context: Context) : View(context) {
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // نوقف الرسم لما الشاشة تسكن علشان البطارية، وأي لمسة تشغّله تاني
-        if (held || (!done && progress < 1f) || time - maxOf(changed, touched) < 4000) postInvalidateOnAnimation()
+        if (held || (!done && progress < 1f) || time - maxOf(changed, touched) < 20000) postInvalidateOnAnimation()
     }
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
@@ -483,21 +485,24 @@ class IntroView(context: Context) : View(context) {
         c.drawText(label, left + 36, y + 5, semi)
     }
 
-    private fun drawDots(c: Canvas, time: Long, step: Float, shown: Float) {
+    private fun drawDots(c: Canvas, time: Long, step: Float, shown: Float, areaTop: Float, areaBottom: Float, since: Float) {
         val targets = shapes[current]
         if (shown <= 0f || targets.isEmpty()) return
         val clock = time % 1_000_000
-        // الرسمة بتتظبط في المساحة اللي بين زرار التخطي والعنوان
-        val low = h - bottom - 54 - 116 - lift - 86
-        val tall = min(w * .74f, h * .372f)
-        val fit = ((low - 80) / tall).coerceIn(.45f, 1f)
-        val mid = h * .342f
-        val center = min(mid, (80 + low) / 2)
+        // k: مقاس وحدة الرسمة جوه الصورة، وfit بيصغّرها على قد المساحة
+        val bw = w.toInt(); val bh = (h * .6f).toInt()
+        val k0 = min(bw * .74f, bh * .62f) / 100
+        val fit = ((areaBottom - areaTop) / (108 * k0)).coerceIn(.2f, 1f)
+        val mid = bh * .57f
+        val center = (areaTop + areaBottom) / 2
+        // الحركة الخاصة بالصفحة بتبدأ بعد ما النقط تتجمع
+        val play = smooth((since - .5f) / .8f)
+        val sec = clock / 1000f
         val damp = .85f.pow(step)
         val spot = PointF()
         dots.forEachIndexed { k, p ->
             val q = targets[k % targets.size]
-            p.vx += (w / 2 + (q.x - w / 2) * fit + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
+            p.vx += (w / 2 + (q.x - bw / 2f) * fit + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
             p.vy += (center + (q.y - mid) * fit + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
             finger?.let {
                 val dx = p.x - it.x; val dy = p.y - it.y; val s = dx * dx + dy * dy
@@ -507,12 +512,81 @@ class IntroView(context: Context) : View(context) {
         }
         for (group in groups) {
             var n = 0
-            for (k in group) { buffer[n++] = dots[k].x; buffer[n++] = dots[k].y }
+            for (k in group) {
+                val q = targets[k % targets.size]
+                motion(current, (q.x - bw / 2f) / k0, (q.y - mid) / k0, sec)
+                buffer[n++] = dots[k].x + moved.x * k0 * fit * play
+                buffer[n++] = dots[k].y + moved.y * k0 * fit * play
+            }
             val first = dots[group[0]]
             point.strokeWidth = 1.4f + first.size * .65f
             point.color = alpha(if (first.color == 1) pages[i].tint else Color.WHITE,
                 shown * (.72f + .28f * sin(clock / 500f + (group[0] % 5) * 1.25f)))
             c.drawPoints(buffer, 0, n, point)
+        }
+    }
+
+    private val moved = PointF()
+
+    /** إزاحة النقطة (بوحدات الرسمة) حسب حركة كل صفحة. */
+    private fun motion(page: Int, x: Float, y: Float, t: Float) {
+        moved.set(0f, 0f)
+        fun spin(cx: Float, cy: Float, a: Float) {
+            val dx = x - cx; val dy = y - cy
+            moved.set(cx + dx * cos(a) - dy * sin(a) - x, cy + dx * sin(a) + dy * cos(a) - y)
+        }
+        when (page) {
+            0 -> moved.y = sin(t * 2.6f - abs(x) * .09f) * abs(x) / 52 * 6 // الصفحات بترفرف
+            1 -> moved.set(cos(t * 1.6f) * 7, sin(t * 1.6f) * 6) // العدسة بتلف وتدوّر
+            2 -> if (y in 10f..24f && abs(x) < 24f) moved.y = -max(0f, sin(t * 5f - (x + 24) / 11)) * 7 // بيكتب
+            3 -> if (y < 41f) moved.y = (40 - y) * .16f * (1 - sin(t * 2f + floor((x + 52) / 26) * 1.3f)) // الأعمدة بتطلع وتنزل
+            4 -> if (abs(x) < 18f && y > -28f && y < 22f) moved.y = (t * 1.1f % 1f) * 14 - 7 // السهم نازل
+            else -> { // كل ترس حوالين مركزه
+                val small = (x - 30) * (x - 30) + (y + 27) * (y + 27) < 25 * 25
+                if (small) spin(30f, -27f, -t * 1.1f) else spin(-16f, 10f, t * .66f)
+            }
+        }
+    }
+
+    private val tileText = listOf(
+        listOf("1" to "ذاكر", "2" to "امتحن", "3" to "تابع"),
+        listOf("7×8" to "مثال سؤال", "54 ✕" to "إجابتك", "56 ✓" to "الصح"),
+        listOf("ليه؟" to "تسأل", "خطوة" to "يشرح", "فهمت" to "تثبّت"),
+        listOf("82%" to "عربي (مثال)", "64%" to "إنجليزي", "47%" to "رياضيات"),
+        listOf("1" to "يوصلك إشعار", "2" to "تنزّل", "3" to "تثبّت"),
+        listOf("جاهز" to "التحديثات", "قريب" to "المحاضرات", "قريب" to "JIN"))
+
+    /** تلات كروت تحت الرسمة، من اليمين للشمال، وكل صفحة ليها حركتها. */
+    private fun tiles(c: Canvas, top: Float, tall: Float, since: Float, time: Long) {
+        val n = current
+        val color = pages[min(n, pages.size - 1)].color
+        val width = (w - 48 - 16) / 3
+        val sec = time % 1_000_000 / 1000f
+        val turn = (sec / 1.1f).toInt() % 3
+        tileText[n].forEachIndexed { k, (value, label) ->
+            val t = ease((since - .25f - k * .12f) / .5f)
+            if (t <= 0f) return@forEachIndexed
+            val right = w - 24 - k * (width + 8)
+            val lit = (n == 0 || n == 2 || n == 4) && k == turn
+            var y = top + (1 - t) * 22
+            var x = right - width
+            var shown = value
+            if (lit) y -= 4f
+            if (n == 1 && k == 1 && since < 1.6f) x += sin(since * 30) * 3 // الغلط بيتهز
+            if (n == 3) { // النسب بتعدّ
+                val full = value.dropLast(1).toInt()
+                shown = "${(full * smooth((since - .3f) / 1.1f)).toInt()}%"
+            }
+            if (n == 5 && k > 0) y += sin(sec * 2 + k) * 3 // اللي لسه جاي بيعوم
+            paint.shader = null
+            paint.color = if (lit || (n == 1 && k == 2) || (n == 5 && k == 0)) alpha(color, .5f * t) else alpha(Color.WHITE, .09f * t)
+            c.drawRoundRect(x, y, x + width, y + tall, 18f, 18f, paint)
+            semi.shader = null; semi.textAlign = Paint.Align.CENTER
+            semi.textSize = if (tall < 50) 15f else 19f; semi.color = alpha(Color.WHITE, t)
+            c.drawText(shown, x + width / 2, y + tall * .48f, semi)
+            regular.shader = null; regular.textAlign = Paint.Align.CENTER
+            regular.textSize = 11f; regular.color = alpha(Color.WHITE, .75f * t)
+            c.drawText(label, x + width / 2, y + tall * .82f, regular)
         }
     }
 
@@ -618,6 +692,7 @@ class IntroView(context: Context) : View(context) {
                 val tap = abs(dx) < 10 && abs(dy) < 10
                 if (done) {
                     if (tap && downY > controls) { buzz(); check() }
+                    else if (dx < -40 && abs(dx) > abs(dy)) setDone(false)
                     return true
                 }
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
