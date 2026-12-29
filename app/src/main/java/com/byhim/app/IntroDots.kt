@@ -13,6 +13,11 @@ class IntroDots(private val face: Typeface) {
 
     private val dots = List(1800) { Dot(Random.nextFloat() * 6.3f) }
     private val buffer = FloatArray(dots.size * 2)
+    private val point = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val line = Paint(fill).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val cache = HashMap<Int, Pair<List<Part>, List<Target>>>()
+    private var seeded = false
     private fun Canvas.stroke(width: Float, vararg p: Float) {
         line.strokeWidth = width
         drawPath(Path().apply { moveTo(p[0], p[1]); for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1]) }, line)
