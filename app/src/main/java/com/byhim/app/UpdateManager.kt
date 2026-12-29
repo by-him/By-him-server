@@ -325,11 +325,12 @@ class UpdateManager(private val activity: Activity) {
     private fun show(found: ReleaseInfo, ready: Boolean) {
         if (activity.isFinishing || activity.isDestroyed) return
         view?.let { open ->
-            if (open.state == UpdateView.State.AVAILABLE && UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)) {
-                forced = true
+            val must = UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)
+            if (open.state == UpdateView.State.AVAILABLE && (must || found.versionCode > (release?.versionCode ?: 0))) {
+                forced = must
                 release = found
                 prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
-                open.required = true
+                open.required = must
                 open.toVersion = found.versionName
                 open.changelog = found.changelog
                 if (ready) open.state = UpdateView.State.READY
@@ -441,7 +442,7 @@ class UpdateManager(private val activity: Activity) {
                     .setTitle("تحديث BY HIM ${target.versionName}")
                     .setMimeType("application/vnd.android.package-archive")
                     .setAllowedOverMetered(true)
-                    .setAllowedOverRoaming(false)
+                    .setAllowedOverRoaming(true)
                     .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${target.versionName}.apk")
                 downloadId = manager.enqueue(request)
                 prefs.edit().putLong(PREF_DOWNLOAD, downloadId).putString(PREF_SHA, target.sha256).apply()
@@ -480,7 +481,7 @@ class UpdateManager(private val activity: Activity) {
             }
             if (status == DownloadManager.STATUS_PAUSED) view?.detail = "مستنيين الإنترنت يرجع…"
             when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> verify(target)
+                DownloadManager.STATUS_SUCCESSFUL -> verify(target, mirror)
                 DownloadManager.STATUS_FAILED -> {
                     val reason = long(DownloadManager.COLUMN_REASON)
                     forgetDownload()
@@ -512,7 +513,7 @@ class UpdateManager(private val activity: Activity) {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun verify(target: ReleaseInfo) {
+    private fun verify(target: ReleaseInfo, mirror: Int) {
         view?.apply { detail = "ثواني وهيبقى جاهز"; state = UpdateView.State.VERIFYING }
         verifier.execute {
             try {
@@ -533,7 +534,12 @@ class UpdateManager(private val activity: Activity) {
                     // Keep the finished download: after freeing space, retry does not download again.
                     main.post { fail("مفيش مساحة كفاية على الموبايل") }
                 } else {
-                    main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
+                    main.post {
+                        forgetDownload()
+                        // الملف باظ من رابط: جرّب الرابط الاحتياطي قبل ما تقول فشل
+                        if (mirror + 1 < target.mirrors.size) startDownload(mirror + 1)
+                        else fail("الملف مش سليم، جرّب تنزّله تاني")
+                    }
                 }
             }
         }

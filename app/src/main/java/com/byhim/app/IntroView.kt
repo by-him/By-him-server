@@ -96,12 +96,13 @@ class IntroView(context: Context) : View(context) {
     fun checked(result: Int) {
         postDelayed({
             checking = false; removeCallbacks(spin)
+            notes = readNotes()
             checkLabel = when {
                 result < 0 -> "مفيش نت، جرّب تاني"
                 result == 0 -> "إنت على آخر نسخة $installed"
                 else -> "دوّر على تحديث"
             }
-            invalidate()
+            describe(); invalidate()
             if (result == 0) postDelayed({
                 checkLabel = "دوّر على تحديث"
                 if (!done && i == pages.size - 1) setDone(true) else invalidate()
@@ -130,20 +131,55 @@ class IntroView(context: Context) : View(context) {
     // صفحة التحديثات قبل ما يبقى فيه "آخر تحديث" متسجل
     private val updateInfo get() = listOf("تنبيه" to "إشعار أول ما ينزل تحديث",
         "سهل" to "بيتثبّت من جوه التطبيق", "نسختك" to "الإصدار $installed")
+    private val features = listOf(
+        listOf("محاضرات" to "شرح موادك في مكان واحد", "امتحانات" to "تحل وتعرف نتيجتك", "متابعة" to "مستواك قدامك على طول"),
+        listOf("امتحن" to "اختبر نفسك بعد المذاكرة", "نتيجتك" to "تعرف درجتك وغلطاتك", "راجع" to "كل سؤال وقعت فيه"),
+        listOf("اسأل" to "ابعت سؤالك في أي وقت", "افهم" to "شرح خطوة خطوة", "ثبّت" to "يكمّل معاك لحد ما تفهم"),
+        listOf("موادك" to "نسبة تقدمك في كل مادة", "ابدأ" to "تعرف تبدأ منين", "كمّل" to "وإيه اللي لسه ناقصك"))
     private fun rows(n: Int) = when (n) {
         pages.size -> soon
         pages.size - 1 -> notes ?: updateInfo
-        else -> null
+        else -> features[n]
+    }
+
+    /** الشاشة كلها رسم، فده اللي TalkBack بيقراه. */
+    private fun describe() {
+        val n = current
+        val text = rows(n)?.joinToString("، ") { "${it.first}: ${it.second}" }.orEmpty()
+        val hint = if (done || i == pages.size - 1) checkLabel else "دوس مرتين للتالي، ودوس مطوّل للتخطي"
+        contentDescription = "${titleA(n)} ${titleB(n)}. $text. $hint"
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        if (done || i == pages.size - 1) check() else go(i + 1)
+        return true
+    }
+
+    override fun performLongClick(): Boolean {
+        if (!done && i < pages.size - 1) setDone(true)
+        return true
+    }
+
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        if (focused) { notes = readNotes(); describe(); invalidate() }
+    }
+
+    init {
+        isFocusable = true; isClickable = true; isLongClickable = true
     }
 
     private fun titleA(n: Int) = if (showsNotes(n)) "الجديد" else if (n == pages.size) "لسه التطبيق" else pages[n].a
     private fun titleB(n: Int) = if (showsNotes(n)) "في $installed" else if (n == pages.size) "في البناء" else pages[n].b
 
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
+        if (nw / d < 100 || nh / d < 100) return // مقاس صفر أو صغير جدًا بيقفل التطبيق
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
         shapes = (0..pages.size).map { shape(it) }
         backs = pages.mapIndexed { n, page -> back(page, n) }
         buildLayouts()
+        describe()
     }
 
     private fun buildLayouts() {
@@ -155,7 +191,7 @@ class IntroView(context: Context) : View(context) {
                 textSize = 13.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
-            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt())
+            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt().coerceAtLeast(1))
                 .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
         }
     }
@@ -233,9 +269,8 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun back(page: Page, n: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(w.toInt() * 2, h.toInt() * 2, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp); val g = page.g
-        c.scale(2f, 2f)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         fun fill(s: Shader) { p.shader = s; c.drawRect(0f, 0f, w, h, p) }
         fun oval(x: Float, y: Float, rx: Float, ry: Float, color: Int, stop: Float) =
@@ -257,10 +292,10 @@ class IntroView(context: Context) : View(context) {
     private fun go(n: Int) {
         val next = n.coerceIn(0, pages.size - 1)
         if (next == i) return
-        prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); invalidate()
+        prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); describe(); invalidate()
     }
 
-    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); invalidate() }
+    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); describe(); invalidate() }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
@@ -269,6 +304,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     override fun onDraw(c: Canvas) {
+        if (backs.isEmpty()) return
         val time = now
         if (born == 0L) {
             born = time; last = time
@@ -373,7 +409,7 @@ class IntroView(context: Context) : View(context) {
         if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
         c.restore()
         if (!done && !held && age > 2.4f) {
-            progress = min(1f, progress + step / 360f)
+            progress = min(1f, progress + step / 480f)
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // نوقف الرسم لما الشاشة تسكن علشان البطارية، وأي لمسة تشغّله تاني
@@ -451,13 +487,18 @@ class IntroView(context: Context) : View(context) {
         val targets = shapes[current]
         if (shown <= 0f || targets.isEmpty()) return
         val clock = time % 1_000_000
-        val up = lift * .5f // الرسمة تطلع لفوق مع الكروت علشان متدخلش في العنوان
+        // الرسمة بتتظبط في المساحة اللي بين زرار التخطي والعنوان
+        val low = h - bottom - 54 - 116 - lift - 86
+        val tall = min(w * .74f, h * .372f)
+        val fit = ((low - 80) / tall).coerceIn(.45f, 1f)
+        val mid = h * .342f
+        val center = min(mid, (80 + low) / 2)
         val damp = .85f.pow(step)
         val spot = PointF()
         dots.forEachIndexed { k, p ->
             val q = targets[k % targets.size]
-            p.vx += (q.x + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
-            p.vy += (q.y - up + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
+            p.vx += (w / 2 + (q.x - w / 2) * fit + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
+            p.vy += (center + (q.y - mid) * fit + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
             finger?.let {
                 val dx = p.x - it.x; val dy = p.y - it.y; val s = dx * dx + dy * dy
                 if (s < 4900) { val f = (4900 - s) / 4900 * 3 * step / max(sqrt(s), 1f); p.vx += dx * f; p.vy += dy * f }

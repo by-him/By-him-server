@@ -385,7 +385,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         override fun onDraw(cv: Canvas) {
             if (items.isEmpty()) return
             val now = android.os.SystemClock.uptimeMillis()
-            if (sheetOpen && !held && !busy && last != 0L) progress += min(now - last, 50L) / 2000f
+            if (sheetOpen && !held && !busy && last != 0L) progress += min(now - last, 50L) / 5000f
             last = now
             val gap = 6 * d
             var x = (width - ((items.size - 1) * (6 * d + gap) + 36 * d)) / 2
