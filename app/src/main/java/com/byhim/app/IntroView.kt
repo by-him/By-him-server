@@ -9,27 +9,24 @@ import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.*
-import kotlin.random.Random
 
 private class Page(val a: String, val b: String, val desc: String, val color: Int, val tint: Int, val g: List<Int>)
 private fun hex(s: String) = s.split(' ').map { Color.parseColor("#$it") }
 
 private val pages = listOf(
-    Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
+    Page("حِل", "امتحانك", "اختار الامتحان وحلّه من موبايلك، ولو وقفت في سؤال دوس «مش فاهم».",
         0xFF00B4CC.toInt(), 0xFFC2F6FF.toInt(), hex("d8fbff 22d3ee 0e7490 38bdd0 0e7c96 083344")),
-    Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
+    Page("شوف", "محاضراتك", "الشرح ومعاه الملخص وملف المراجعة وأسئلة الامتحان.",
         0xFFFF3D7F.toInt(), 0xFFFFD0E0.toInt(), hex("ffd1e3 ff8a5c c81e63 ff5c93 c2255c 5b0a2e")),
-    Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
+    Page("شات", "ومكالمات", "اتكلم مع زمايلك في BY HIM CHAT، وكلّم المعلم صوت أو فيديو وهو متصل.",
+        0xFF10B981.toInt(), 0xFFC9FBE5.toInt(), hex("d1fae5 34d399 047857 10b981 065f46 022c22")),
+    Page("اسأل", "JIN", "مساعدك في الدراسة: بيفتح نتايجك ويلاقي إيه اللي واقف معاك.",
         0xFFE8920C.toInt(), 0xFFFFF0C2.toInt(), hex("fff3c4 ffc93c d9870a f0a821 b86e08 4a2a04")),
-    Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
+    Page("نتايجك", "وتطورك", "مهاراتك وأخطاءك ومنحنى درجاتك، محاولة بعد محاولة.",
         0xFF6C63FF.toInt(), 0xFFD6D3FF.toInt(), hex("f5d0ff 8b83ff 4338ca 7c74ff 4f46e5 1e1b4b")),
     // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
         0xFF3B82F6.toInt(), 0xFFD6E6FF.toInt(), hex("d6e6ff 4d94ff 1d4ed8 3b82f6 1e40af 0b1a4a")))
-
-private class Dot(val color: Int, val size: Int, val phase: Float) {
-    var x = 0f; var y = 0f; var vx = 0f; var vy = 0f
-}
 
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
@@ -41,13 +38,7 @@ class IntroView(context: Context) : View(context) {
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-    private val point = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-
-    private val dots = List(1800) { Dot(if (it % 3 == 0) 1 else 0, it % 4, Random.nextFloat() * 6.3f) }
-    // مجموعات ثابتة (لون × حجم × لمعة) علشان النقط تترسم بنداءات قليلة
-    private val groups = dots.indices.groupBy { dots[it].color * 100 + dots[it].size * 10 + it % 5 }.values.map { it.toIntArray() }
-    private val buffer = FloatArray(dots.size * 2)
-    private var shapes = emptyList<List<PointF>>()
+    private val dots = IntroDots(face)
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
     private var w = 0f; private var h = 0f; private var bottom = 0f
@@ -62,6 +53,7 @@ class IntroView(context: Context) : View(context) {
     private var touched = 0L
     private var prev = 0
     private var lineEnd = 0f
+    private var textTop = 0f
     private var finger: PointF? = null
     private var ripX = 0f; private var ripY = 0f; private var ripAt = 0L
 
@@ -83,7 +75,7 @@ class IntroView(context: Context) : View(context) {
     private var checking = false
     private var checkLabel = "دوّر على تحديث"
     private val spin = object : Runnable {
-        override fun run() { if (checking) { scatter(10f); invalidate(); postDelayed(this, 700) } }
+        override fun run() { if (checking) { dots.burst(10f); invalidate(); postDelayed(this, 700) } }
     }
 
     private fun check() {
@@ -96,7 +88,7 @@ class IntroView(context: Context) : View(context) {
     fun checked(result: Int) {
         postDelayed({
             checking = false; removeCallbacks(spin)
-            notes = readNotes()
+            notes = readNotes(); buildLayouts()
             checkLabel = when {
                 result < 0 -> "مفيش نت، جرّب تاني"
                 result == 0 -> "إنت على آخر نسخة $installed"
@@ -109,8 +101,6 @@ class IntroView(context: Context) : View(context) {
             }, 1800)
         }, 1600)
     }
-    private var lift = 0f
-
     private fun readNotes(): List<Pair<String, String>>? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         installed = info.versionName.orEmpty()
@@ -126,26 +116,10 @@ class IntroView(context: Context) : View(context) {
     }.getOrNull()
 
     private fun showsNotes(n: Int) = n == pages.size - 1 && notes != null
-    private val soon = listOf("قريب" to "محاضراتك مترتبة في مكانها",
-        "قريب" to "امتحانات ومراجعة أغلاطك", "قريب" to "JIN يشرحلك خطوة خطوة")
-    // صفحة التحديثات قبل ما يبقى فيه "آخر تحديث" متسجل
-    private val updateInfo get() = listOf("تنبيه" to "إشعار أول ما ينزل تحديث",
-        "سهل" to "بيتثبّت من جوه التطبيق", "نسختك" to "الإصدار $installed")
-    private val features = listOf(
-        listOf("محاضرات" to "شرح موادك في مكان واحد", "امتحانات" to "تحل وتعرف نتيجتك", "متابعة" to "مستواك قدامك على طول"),
-        listOf("امتحن" to "اختبر نفسك بعد المذاكرة", "نتيجتك" to "تعرف درجتك وغلطاتك", "راجع" to "كل سؤال وقعت فيه"),
-        listOf("اسأل" to "ابعت سؤالك في أي وقت", "افهم" to "شرح خطوة خطوة", "ثبّت" to "يكمّل معاك لحد ما تفهم"),
-        listOf("موادك" to "نسبة تقدمك في كل مادة", "ابدأ" to "تعرف تبدأ منين", "كمّل" to "وإيه اللي لسه ناقصك"))
-    private fun rows(n: Int) = when (n) {
-        pages.size -> soon
-        pages.size - 1 -> notes ?: updateInfo
-        else -> features[n]
-    }
-
     /** الشاشة كلها رسم، فده اللي TalkBack بيقراه. */
     private fun describe() {
         val n = current
-        val text = rows(n)?.joinToString("، ") { "${it.first}: ${it.second}" }.orEmpty()
+        val text = layouts.getOrNull(n)?.second?.text?.toString().orEmpty()
         val hint = if (done || i == pages.size - 1) checkLabel else "دوس مرتين للتالي، ودوس مطوّل للتخطي"
         contentDescription = "${titleA(n)} ${titleB(n)}. $text. $hint"
     }
@@ -163,7 +137,7 @@ class IntroView(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(focused: Boolean) {
         super.onWindowFocusChanged(focused)
-        if (focused) { notes = readNotes(); describe(); invalidate() }
+        if (focused) { notes = readNotes(); if (w > 0) buildLayouts(); describe(); invalidate() }
     }
 
     init {
@@ -176,7 +150,6 @@ class IntroView(context: Context) : View(context) {
     override fun onSizeChanged(nw: Int, nh: Int, ow: Int, oh: Int) {
         if (nw / d < 100 || nh / d < 100) return // مقاس صفر أو صغير جدًا بيقفل التطبيق
         w = nw / d; h = nh / d; screen.set(0f, 0f, w, h)
-        shapes = (0..pages.size).map { shape(it) }
         backs = pages.mapIndexed { n, page -> back(page, n) }
         buildLayouts()
         describe()
@@ -186,84 +159,15 @@ class IntroView(context: Context) : View(context) {
         layouts = (0..pages.size).map { n ->
             val color = pages[min(n, pages.size - 1)].color
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
+                else if (showsNotes(n)) notes.orEmpty().joinToString("\n") { "• ${it.second}" }
                 else pages[n].desc
             val tp = textPaint(400).apply {
-                textSize = 13.5f
+                textSize = 15f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
             tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt().coerceAtLeast(1))
-                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
+                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.45f).build()
         }
-    }
-
-    private fun shape(n: Int): List<PointF> {
-        val bw = w.toInt(); val bh = (h * .6f).toInt()
-        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val k = min(bw * .74f, bh * .62f) / 100
-        c.translate(bw / 2f, bh * .57f); c.scale(k, k)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val line = Paint(fill).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-        val clear = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        fun path(vararg p: Float) = Path().apply { moveTo(p[0], p[1]); for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1]) }
-        fun stroke(width: Float, vararg p: Float) { line.strokeWidth = width; c.drawPath(path(*p), line) }
-        fun poly(vararg p: Float) = c.drawPath(path(*p).apply { close() }, fill)
-        fun cut(on: Boolean) { fill.xfermode = if (on) clear else null; line.xfermode = fill.xfermode }
-        fun spark(x: Float, y: Float, r: Float) = c.drawPath(Path().apply {
-            moveTo(x, y - r); quadTo(x, y, x + r, y); quadTo(x, y, x, y + r)
-            quadTo(x, y, x - r, y); quadTo(x, y, x, y - r)
-        }, fill)
-        fun ring(x: Float, y: Float, r: Float, width: Float) { line.strokeWidth = width; c.drawCircle(x, y, r, line) }
-        when (n) {
-            0 -> { // كتاب مفتوح
-                for (q in listOf(1f, -1f)) c.drawPath(Path().apply {
-                    moveTo(q * 3, -20f); quadTo(q * 26, -36f, q * 52, -26f); lineTo(q * 52, 28f)
-                    quadTo(q * 26, 18f, q * 3, 34f); close()
-                }, fill)
-                cut(true)
-                for (q in listOf(1f, -1f)) for (row in 0..2) stroke(3.5f, q * 13, -12f + row * 13, q * 42, -16f + row * 13)
-                cut(false)
-                spark(0f, -40f, 10f)
-            }
-            1 -> { // عدسة بتدوّر على الغلطة
-                ring(-8f, -8f, 32f, 9f); stroke(12f, 17f, 17f, 42f, 42f)
-                stroke(8f, -22f, -8f, -12f, 3f, 8f, -20f)
-            }
-            2 -> { // فقاعة JIN وهو بيكتب
-                line.strokeWidth = 6f; c.drawRoundRect(-50f, -40f, 50f, 30f, 22f, 22f, line)
-                poly(-30f, 29f, -12f, 29f, -34f, 47f)
-                val t = Paint(fill).apply { typeface = face; textAlign = Paint.Align.CENTER; textSize = 34f; fontVariationSettings = "'wght' 700" }
-                c.drawText("JIN", 0f, 1f, t)
-                for (q in -1..1) c.drawCircle(q * 17f, 17f, 5.5f, fill)
-            }
-            3 -> { // أعمدة التقدم
-                listOf(20f, 38f, 56f, 76f).forEachIndexed { k, tall -> c.drawRoundRect(-48f + k * 26, 40f - tall, -30f + k * 26, 40f, 6f, 6f, fill) }
-                stroke(4f, -52f, 48f, 52f, 48f)
-            }
-            4 -> { // موبايل بينزّل التحديث
-                line.strokeWidth = 6f; c.drawRoundRect(-30f, -50f, 30f, 50f, 12f, 12f, line)
-                stroke(5f, -8f, -40f, 8f, -40f)
-                stroke(9f, 0f, -22f, 0f, 14f); stroke(9f, -13f, 2f, 0f, 16f, 13f, 2f)
-                stroke(6f, -14f, 33f, 14f, 33f)
-            }
-            else -> { // ترسين شغالين: تحت البناء
-                fun gear(x: Float, y: Float, r: Float, teeth: Int) {
-                    ring(x, y, r - 7, r * .34f)
-                    for (k in 0 until teeth) {
-                        val a = k * 2 * PI.toFloat() / teeth
-                        stroke(r * .3f, x + cos(a) * (r - 4), y + sin(a) * (r - 4), x + cos(a) * (r + 3), y + sin(a) * (r + 3))
-                    }
-                }
-                gear(-16f, 10f, 30f, 9); gear(30f, -27f, 18f, 7)
-            }
-        }
-        val px = IntArray(bw * bh)
-        bmp.getPixels(px, 0, bw, 0, 0, bw, bh); bmp.recycle()
-        val pts = ArrayList<PointF>()
-        for (y in 0 until bh step 3) for (x in 0 until bw step 3)
-            if (px[y * bw + x] ushr 24 > 128) pts.add(PointF(x.toFloat(), y.toFloat()))
-        pts.shuffle()
-        return pts
     }
 
     private fun back(page: Page, n: Int): Bitmap {
@@ -275,25 +179,19 @@ class IntroView(context: Context) : View(context) {
             fill(RadialGradient(0f, 0f, 1f, intArrayOf(color, color, alpha(color, 0f)), floatArrayOf(0f, stop, 1f), Shader.TileMode.CLAMP)
                 .apply { setLocalMatrix(Matrix().apply { setScale(w * rx, h * ry); postTranslate(w * x, h * y) }) })
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(g[3], g[4], g[5], Color.BLACK), floatArrayOf(0f, .25f, .5f, .74f), Shader.TileMode.CLAMP))
-        oval(.5f, .29f, .9f, .27f, g[2], .3f)
         oval(.05f, .03f, .75f, .30f, g[1], 0f)
         oval(.95f, .10f, .70f, .28f, g[0], 0f)
         fill(LinearGradient(0f, 0f, 0f, h, intArrayOf(0, 0x80000000.toInt(), Color.BLACK), floatArrayOf(.45f, .62f, .8f), Shader.TileMode.CLAMP))
-        fill(RadialGradient(w / 2, h * .3f, w * .6f, 0x33000000, 0, Shader.TileMode.CLAMP))
         return bmp
-    }
-
-    private fun scatter(force: Float) = dots.forEach {
-        it.vx += (Random.nextFloat() - .5f) * force; it.vy += (Random.nextFloat() - .5f) * force
     }
 
     private fun go(n: Int) {
         val next = n.coerceIn(0, pages.size - 1)
         if (next == i) return
-        prev = current; old = i; i = next; progress = 0f; changed = now; scatter(12f); describe(); invalidate()
+        prev = current; old = i; i = next; progress = 0f; changed = now; dots.burst(12f); describe(); invalidate()
     }
 
-    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; scatter(12f); describe(); invalidate() }
+    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; dots.burst(12f); describe(); invalidate() }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
@@ -306,8 +204,6 @@ class IntroView(context: Context) : View(context) {
         val time = now
         if (born == 0L) {
             born = time; last = time
-            // النقط بتبدأ من حوالين نص الشكل وتتجمع
-            dots.forEach { it.x = w / 2 + (Random.nextFloat() - .5f) * w; it.y = h * .3f + (Random.nextFloat() - .5f) * h * .4f }
         }
         val step = (time - last).coerceIn(0, 40) / 16.67f
         last = time
@@ -318,12 +214,11 @@ class IntroView(context: Context) : View(context) {
         c.save(); c.scale(d, d)
 
         val barY = h - bottom - 54
-        // صفحة آخر تحديث فيها سطور أكتر، فالنص كله بيطلع لفوق
-        val list = rows(current)
-        val extra = if (list != null) max(0f, list.size * 48f - 44f) else 0f
-        lift += (extra - lift) * (1 - .8f.pow(step))
-        val descTop = barY - 116 - lift
-        val titleY = descTop - 22
+        val desc = layouts[current].second
+        val wantTop = barY - 56 - desc.height
+        textTop = if (textTop == 0f) wantTop else textTop + (wantTop - textTop) * (1 - .8f.pow(step))
+        val descTop = textTop
+        val titleY = descTop - 24
         val brandY = titleY - 48
         val right = w - 42
 
@@ -335,11 +230,7 @@ class IntroView(context: Context) : View(context) {
         c.drawBitmap(backs[i], null, screen, image)
 
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
-        val tileH = if (h < 720) 46f else 60f
-        val tilesTop = brandY - 24 - tileH
-        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 54
-        drawDots(c, time, step, smooth((age - 1.35f) / .6f), artTop, tilesTop - 8, since)
-        tiles(c, tilesTop, tileH, since, time)
+        drawScene(c, time, step, brandY - 24, smooth((age - 1.35f) / .6f))
         val size = (w * .074f).coerceIn(22f, 28f)
         fun bar(top: Float, end: Float, a: Float) {
             if (end - top < 1f || a <= 0f) return
@@ -391,8 +282,7 @@ class IntroView(context: Context) : View(context) {
         }
 
         // الخط الجانبي: من أول العنوان لآخر سطر في الوصف
-        val desc = layouts[current].second
-        val target = descTop + if (list != null) list.size * 48f - 8 else desc.getLineBaseline(desc.lineCount - 1) + 4f
+        val target = descTop + desc.getLineBaseline(desc.lineCount - 1) + 4f
         lineEnd = if (lineEnd == 0f) target else lineEnd + (target - lineEnd) * (1 - .8f.pow(step))
         val line = ease((age - 1.55f) / .6f)
         val lineTop = titleY - size * .9f
@@ -411,11 +301,11 @@ class IntroView(context: Context) : View(context) {
         if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
         c.restore()
         if (!done && !held && age > 2.4f) {
-            progress = min(1f, progress + step / 480f)
+            progress = min(1f, progress + step / 600f)
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // نوقف الرسم لما الشاشة تسكن علشان البطارية، وأي لمسة تشغّله تاني
-        if (held || (!done && progress < 1f) || time - maxOf(changed, touched) < 20000) postInvalidateOnAnimation()
+        if (android.animation.ValueAnimator.areAnimatorsEnabled() || held || (!done && progress < 1f) || time - maxOf(changed, touched) < 4000) postInvalidateOnAnimation()
     }
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
@@ -443,8 +333,6 @@ class IntroView(context: Context) : View(context) {
 
     private fun body(c: Canvas, n: Int, top: Float, since: Float, dir: Float, leaving: Boolean) {
         if (showsNotes(n) && now - born < 2200) return // not over the black splash
-        val list = rows(n)
-        if (list != null) return cards(c, list, pages[min(n, pages.size - 1)].color, top, since, dir, leaving)
         val (tp, layout) = layouts[n]
         for (k in 0 until layout.lineCount) {
             val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
@@ -456,27 +344,6 @@ class IntroView(context: Context) : View(context) {
         }
     }
 
-    private fun cards(c: Canvas, list: List<Pair<String, String>>, color: Int, top: Float, since: Float, dir: Float, leaving: Boolean) {
-        list.forEachIndexed { k, (tag, title) ->
-            val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
-            val a = if (leaving) 1 - t else t
-            val y = top + dir * (if (leaving) t else 1 - t) * 18 + k * 48
-            val right = w - 42
-            paint.shader = null; paint.color = alpha(Color.WHITE, .09f * a)
-            c.drawRoundRect(24f, y, right, y + 40, 20f, 20f, paint)
-            semi.shader = null; semi.textSize = 11.5f; semi.textAlign = Paint.Align.CENTER
-            val tagW = semi.measureText(tag) + 20
-            paint.color = alpha(color, .35f * a)
-            c.drawRoundRect(32f, y + 8, 32 + tagW, y + 32, 12f, 12f, paint)
-            semi.color = alpha(Color.WHITE, a)
-            c.drawText(tag, 32 + tagW / 2, y + 24, semi)
-            regular.shader = null; regular.textSize = 13.5f; regular.textAlign = Paint.Align.RIGHT
-            regular.color = alpha(Color.WHITE, a)
-            val fit = android.text.TextUtils.ellipsize(title, regular, right - 56 - tagW, android.text.TextUtils.TruncateAt.END)
-            c.drawText(fit.toString(), right - 14, y + 25, regular)
-        }
-    }
-
     private fun chip(c: Canvas, label: String, left: Float, y: Float, a: Float) {
         paint.shader = null; paint.color = alpha(Color.WHITE, .08f * a)
         c.drawRoundRect(left, y - 17, left + 72, y + 17, 17f, 17f, paint)
@@ -485,109 +352,13 @@ class IntroView(context: Context) : View(context) {
         c.drawText(label, left + 36, y + 5, semi)
     }
 
-    private fun drawDots(c: Canvas, time: Long, step: Float, shown: Float, areaTop: Float, areaBottom: Float, since: Float) {
-        val targets = shapes[current]
-        if (shown <= 0f || targets.isEmpty()) return
-        val clock = time % 1_000_000
-        // k: مقاس وحدة الرسمة جوه الصورة، وfit بيصغّرها على قد المساحة
-        val bw = w.toInt(); val bh = (h * .6f).toInt()
-        val k0 = min(bw * .74f, bh * .62f) / 100
-        val fit = ((areaBottom - areaTop) / (108 * k0)).coerceIn(.2f, 1f)
-        val mid = bh * .57f
-        val center = (areaTop + areaBottom) / 2
-        // الحركة الخاصة بالصفحة بتبدأ بعد ما النقط تتجمع
-        val play = smooth((since - .5f) / .8f)
-        val sec = clock / 1000f
-        val damp = .85f.pow(step)
-        val spot = PointF()
-        dots.forEachIndexed { k, p ->
-            val q = targets[k % targets.size]
-            p.vx += (w / 2 + (q.x - bw / 2f) * fit + sin(clock / 700f + p.phase) * 1.3f - p.x) * .014f * step
-            p.vy += (center + (q.y - mid) * fit + cos(clock / 800f + p.phase) * 1.3f - p.y) * .014f * step
-            finger?.let {
-                val dx = p.x - it.x; val dy = p.y - it.y; val s = dx * dx + dy * dy
-                if (s < 4900) { val f = (4900 - s) / 4900 * 3 * step / max(sqrt(s), 1f); p.vx += dx * f; p.vy += dy * f }
-            }
-            p.vx *= damp; p.vy *= damp; p.x += p.vx * step; p.y += p.vy * step
-        }
-        for (group in groups) {
-            var n = 0
-            for (k in group) {
-                val q = targets[k % targets.size]
-                motion(current, (q.x - bw / 2f) / k0, (q.y - mid) / k0, sec)
-                buffer[n++] = dots[k].x + moved.x * k0 * fit * play
-                buffer[n++] = dots[k].y + moved.y * k0 * fit * play
-            }
-            val first = dots[group[0]]
-            point.strokeWidth = 1.4f + first.size * .65f
-            point.color = alpha(if (first.color == 1) pages[i].tint else Color.WHITE,
-                shown * (.72f + .28f * sin(clock / 500f + (group[0] % 5) * 1.25f)))
-            c.drawPoints(buffer, 0, n, point)
-        }
-    }
-
-    private val moved = PointF()
-
-    /** إزاحة النقطة (بوحدات الرسمة) حسب حركة كل صفحة. */
-    private fun motion(page: Int, x: Float, y: Float, t: Float) {
-        moved.set(0f, 0f)
-        fun spin(cx: Float, cy: Float, a: Float) {
-            val dx = x - cx; val dy = y - cy
-            moved.set(cx + dx * cos(a) - dy * sin(a) - x, cy + dx * sin(a) + dy * cos(a) - y)
-        }
-        when (page) {
-            0 -> moved.y = sin(t * 2.6f - abs(x) * .09f) * abs(x) / 52 * 6 // الصفحات بترفرف
-            1 -> moved.set(cos(t * 1.6f) * 7, sin(t * 1.6f) * 6) // العدسة بتلف وتدوّر
-            2 -> if (y in 10f..24f && abs(x) < 24f) moved.y = -max(0f, sin(t * 5f - (x + 24) / 11)) * 7 // بيكتب
-            3 -> if (y < 41f) moved.y = (40 - y) * .16f * (1 - sin(t * 2f + floor((x + 52) / 26) * 1.3f)) // الأعمدة بتطلع وتنزل
-            4 -> if (abs(x) < 18f && y > -28f && y < 22f) moved.y = (t * 1.1f % 1f) * 14 - 7 // السهم نازل
-            else -> { // كل ترس حوالين مركزه
-                val small = (x - 30) * (x - 30) + (y + 27) * (y + 27) < 25 * 25
-                if (small) spin(30f, -27f, -t * 1.1f) else spin(-16f, 10f, t * .66f)
-            }
-        }
-    }
-
-    private val tileText = listOf(
-        listOf("1" to "ذاكر", "2" to "امتحن", "3" to "تابع"),
-        listOf("7×8" to "مثال سؤال", "54 ✕" to "إجابتك", "56 ✓" to "الصح"),
-        listOf("ليه؟" to "تسأل", "خطوة" to "يشرح", "فهمت" to "تثبّت"),
-        listOf("82%" to "عربي (مثال)", "64%" to "إنجليزي", "47%" to "رياضيات"),
-        listOf("1" to "يوصلك إشعار", "2" to "تنزّل", "3" to "تثبّت"),
-        listOf("جاهز" to "التحديثات", "قريب" to "المحاضرات", "قريب" to "JIN"))
-
-    /** تلات كروت تحت الرسمة، من اليمين للشمال، وكل صفحة ليها حركتها. */
-    private fun tiles(c: Canvas, top: Float, tall: Float, since: Float, time: Long) {
-        val n = current
-        val color = pages[min(n, pages.size - 1)].color
-        val width = (w - 48 - 16) / 3
-        val sec = time % 1_000_000 / 1000f
-        val turn = (sec / 1.1f).toInt() % 3
-        tileText[n].forEachIndexed { k, (value, label) ->
-            val t = ease((since - .25f - k * .12f) / .5f)
-            if (t <= 0f) return@forEachIndexed
-            val right = w - 24 - k * (width + 8)
-            val lit = (n == 0 || n == 2 || n == 4) && k == turn
-            var y = top + (1 - t) * 22
-            var x = right - width
-            var shown = value
-            if (lit) y -= 4f
-            if (n == 1 && k == 1 && since < 1.6f) x += sin(since * 30) * 3 // الغلط بيتهز
-            if (n == 3) { // النسب بتعدّ
-                val full = value.dropLast(1).toInt()
-                shown = "${(full * smooth((since - .3f) / 1.1f)).toInt()}%"
-            }
-            if (n == 5 && k > 0) y += sin(sec * 2 + k) * 3 // اللي لسه جاي بيعوم
-            paint.shader = null
-            paint.color = if (lit || (n == 1 && k == 2) || (n == 5 && k == 0)) alpha(color, .5f * t) else alpha(Color.WHITE, .09f * t)
-            c.drawRoundRect(x, y, x + width, y + tall, 18f, 18f, paint)
-            semi.shader = null; semi.textAlign = Paint.Align.CENTER
-            semi.textSize = if (tall < 50) 15f else 19f; semi.color = alpha(Color.WHITE, t)
-            c.drawText(shown, x + width / 2, y + tall * .48f, semi)
-            regular.shader = null; regular.textAlign = Paint.Align.CENTER
-            regular.textSize = 11f; regular.color = alpha(Color.WHITE, .75f * t)
-            c.drawText(label, x + width / 2, y + tall * .82f, regular)
-        }
+    /** رسمة النقط بتملا المساحة اللي فوق، وبتتظبط على طول الشاشة. */
+    private fun drawScene(c: Canvas, time: Long, step: Float, low: Float, shown: Float) {
+        val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 52
+        val scale = min((w - 24) / 138f, (low - top) / 130f).coerceIn(.9f, 3.2f)
+        // وقت البحث عن تحديث الحركة بتسرّع
+        val t = (time % 3_600_000) / 1000f * (if (checking) 2.5f else 1f)
+        dots.draw(c, current, t, step, w / 2, (top + low) / 2, scale, pages[min(current, pages.size - 1)].tint, shown, finger)
     }
 
     private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float) {
