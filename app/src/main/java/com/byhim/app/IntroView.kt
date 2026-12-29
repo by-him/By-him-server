@@ -52,7 +52,6 @@ class IntroView(context: Context) : View(context) {
     private var held = false
     private var touched = 0L
     private var prev = 0
-    private var lineEnd = 0f
     private var textTop = 0f
     private var finger: PointF? = null
     private var ripX = 0f; private var ripY = 0f; private var ripAt = 0L
@@ -162,10 +161,11 @@ class IntroView(context: Context) : View(context) {
                 else if (showsNotes(n)) notes.orEmpty().joinToString("\n") { "• ${it.second}" }
                 else pages[n].desc
             val tp = textPaint(400).apply {
-                textSize = 15f
-                shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
+                textSize = 16f
+                shader = LinearGradient(w - 72, 0f, 0f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
-            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt().coerceAtLeast(1))
+            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 72).toInt().coerceAtLeast(1))
+                .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
                 .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.45f).build()
         }
     }
@@ -215,12 +215,12 @@ class IntroView(context: Context) : View(context) {
 
         val barY = h - bottom - 54
         val desc = layouts[current].second
-        val wantTop = barY - 56 - desc.height
+        val wantTop = barY - 66 - desc.height
         textTop = if (textTop == 0f) wantTop else textTop + (wantTop - textTop) * (1 - .8f.pow(step))
         val descTop = textTop
-        val titleY = descTop - 24
-        val brandY = titleY - 48
-        val right = w - 42
+        val titleY = descTop - 28
+        val brandY = titleY - 54
+        val right = w / 2
 
         // الخلفية: تنور بعد ما الاسم يقرب يوصل
         val light = smooth((age - 1.25f) / 1.3f)
@@ -230,18 +230,14 @@ class IntroView(context: Context) : View(context) {
         c.drawBitmap(backs[i], null, screen, image)
 
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
-        drawScene(c, time, step, brandY - 24, smooth((age - 1.35f) / .6f))
-        val size = (w * .074f).coerceIn(22f, 28f)
-        fun bar(top: Float, end: Float, a: Float) {
-            if (end - top < 1f || a <= 0f) return
-            paint.shader = null; paint.color = alpha(page.color, a * .25f)
-            c.drawRoundRect(w - 29.5f, top, w - 21.5f, end, 4f, 4f, paint)
-            paint.color = Color.BLACK
-            paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(page.color, a * .4f), alpha(Color.WHITE, a), alpha(page.color, a * .4f)), null, Shader.TileMode.CLAMP)
-            c.drawRoundRect(w - 27, top, w - 24, end, 1.5f, 1.5f, paint)
-            paint.shader = null
-        }
-
+        drawScene(c, time, step, brandY - 44, smooth((age - 1.35f) / .6f))
+        val size = (w * .09f).coerceIn(26f, 34f)
+        // لوحة زجاجية تجمع الاسم والعنوان والوصف
+        val panel = ease((age - 1.55f) / .6f)
+        paint.shader = null; paint.style = Paint.Style.FILL; paint.color = alpha(Color.WHITE, .06f * panel)
+        c.drawRoundRect(16f, brandY - 32, w - 16, barY - 42, 28f, 28f, paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f; paint.color = alpha(page.color, .45f * panel)
+        c.drawRoundRect(16f, brandY - 32, w - 16, barY - 42, 28f, 28f, paint); paint.style = Paint.Style.FILL
         // BY HIM: يبدأ في النص وبعدين يروح على محاذاة العنوان
         semi.textSize = 40f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
         val word = "BY HIM"
@@ -253,7 +249,7 @@ class IntroView(context: Context) : View(context) {
         val scale = 1 + (small - 1) * move
         val from = w / 2 - total * scale / 2
         c.save()
-        c.translate(from + (right - total * scale - from) * move, h / 2 + 14 + (brandY - h / 2 - 14) * move)
+        c.translate(from, h / 2 + 14 + (brandY - h / 2 - 14) * move)
         c.scale(scale, scale)
         var cursor = 0f
         for (k in word.indices) {
@@ -273,21 +269,6 @@ class IntroView(context: Context) : View(context) {
             cursor += widths[k]
         }
         c.restore()
-        // الخط الصغير: يتمسح وبعدين يترسم من تاني
-        val erase = if (changed == 0L) 0f else smooth(since / .25f)
-        if (changed != 0L && since < .3f) bar(brandY - 11 + 12 * erase, brandY + 1, move)
-        else {
-            val draw = if (changed == 0L) 1f else smooth((since - .3f) / .4f)
-            bar(brandY - 11, brandY - 11 + 12 * draw, move)
-        }
-
-        // الخط الجانبي: من أول العنوان لآخر سطر في الوصف
-        val target = descTop + desc.getLineBaseline(desc.lineCount - 1) + 4f
-        lineEnd = if (lineEnd == 0f) target else lineEnd + (target - lineEnd) * (1 - .8f.pow(step))
-        val line = ease((age - 1.55f) / .6f)
-        val lineTop = titleY - size * .9f
-        bar(lineTop, lineTop + (lineEnd - lineTop) * line, line)
-
         // النص القديم يخرج، وبعده الجديد يدخل كلمة كلمة
         val dir = if (current >= prev) 1f else -1f
         if (changed != 0L && since < .4f) {
@@ -311,7 +292,8 @@ class IntroView(context: Context) : View(context) {
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
         val color = pages[min(n, pages.size - 1)].color
         val soft = mix(color, .18f)
-        var x = right
+        regular.textSize = size; bold.textSize = size
+        var x = right + (regular.measureText(titleA(n) + " ") + bold.measureText(titleB(n))) / 2
         var k = 0
         fun part(text: String, p: TextPaint, start: Int, end: Int) {
             p.textSize = size; p.textAlign = Paint.Align.RIGHT
@@ -338,8 +320,8 @@ class IntroView(context: Context) : View(context) {
             val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
             val shift = if (leaving) t else 1 - t
             tp.alpha = ((if (leaving) 1 - t else t) * 225).toInt()
-            c.save(); c.translate(24f, top + dir * shift * 14)
-            c.clipRect(0f, layout.getLineTop(k).toFloat(), w - 66, layout.getLineBottom(k).toFloat())
+            c.save(); c.translate(36f, top + dir * shift * 14)
+            c.clipRect(0f, layout.getLineTop(k).toFloat(), w - 72, layout.getLineBottom(k).toFloat())
             layout.draw(c); c.restore()
         }
     }
@@ -355,10 +337,10 @@ class IntroView(context: Context) : View(context) {
     /** رسمة النقط بتملا المساحة اللي فوق، وبتتظبط على طول الشاشة. */
     private fun drawScene(c: Canvas, time: Long, step: Float, low: Float, shown: Float) {
         val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 52
-        val scale = min((w - 24) / 138f, (low - top) / 130f).coerceIn(.9f, 3.2f)
+        val scale = min((w - 16) / 125f, (low - top) / 120f).coerceIn(.9f, 3.2f)
         // وقت البحث عن تحديث الحركة بتسرّع
         val t = (time % 3_600_000) / 1000f * (if (checking) 2.5f else 1f)
-        dots.draw(c, current, t, step, w / 2, (top + low) / 2, scale, pages[min(current, pages.size - 1)].tint, shown, finger)
+        dots.draw(c, current, t, step, w / 2, (top + low) / 2 - min(28f, (low - top) * .07f), scale, pages[min(current, pages.size - 1)].tint, shown, finger)
     }
 
     private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float) {
