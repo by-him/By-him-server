@@ -110,8 +110,8 @@ class Grid {
                 }
                 4 -> { // صاروخ النسخة الجديدة طالع
                     for (k in 0..9) { val x = (k * 23 + 5) % 58 + 1f; val y = (k * 17 + t * 60 * (1 + k % 2)) % 60; line(x, y, x, y + 1 + k % 3, 1f, if (k % 3 == 0) GOLD else GREY) }
-                    val x = 30f + wave(t, 6) * .6f; val y = wave(t, 2) * 2.5f
-                    val f = 9f + wave(t, 12) * 3
+                    val x = 30f + wave(t, 6) * .6f; val y = wave(t, 2) * 1.5f - 2f
+                    val f = 6f + wave(t, 12) * 2
                     line(x, y + 42, x, y + 46 + f, 8f, ORANGE); line(x, y + 42, x, y + 42 + f * .7f, 4f, GOLD)
                     line(x - 8, y + 30, x - 15, y + 44, 5f, PINK); line(x + 8, y + 30, x + 15, y + 44, 5f, PINK)
                     box(x - 9, y + 4, 18f, 39f, WHITE, 9f); box(x - 6, y + 41, 12f, 3f, GREY)

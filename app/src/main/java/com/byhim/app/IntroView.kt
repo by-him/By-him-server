@@ -237,7 +237,7 @@ class IntroView(context: Context) : View(context) {
 
         val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 34
         val artEnd = brandY - 6
-        art.draw(c, current, time, step, w / 2, artTop + (artEnd - artTop) * .46f, min(w * 1.02f, artEnd - artTop) / 100,
+        art.draw(c, current, time, step, w / 2, artTop + (artEnd - artTop) * .5f, min(w * .84f, (artEnd - artTop) * .9f) / 100,
             if (changed == 0L) age - 1.35f else (time - changed) / 1000f, smooth((age - 1.35f) / .6f), finger)
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
         val size = (w * .086f).coerceIn(26f, 34f)
