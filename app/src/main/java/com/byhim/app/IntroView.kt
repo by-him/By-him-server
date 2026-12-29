@@ -163,11 +163,11 @@ class IntroView(context: Context) : View(context) {
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
                 else pages[n].desc
             val tp = textPaint(400).apply {
-                textSize = 16f
+                textSize = 14.5f
                 shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
             }
             tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt().coerceAtLeast(1))
-                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.3f).build()
+                .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.4f).build()
         }
     }
 
@@ -223,9 +223,9 @@ class IntroView(context: Context) : View(context) {
         val descH = if (showsNotes(current)) 0f else layouts[current].second.height + 14f
         val extra = cardsH + descH
         lift = if (lift == 0f) extra else lift + (extra - lift) * (1 - .8f.pow(step))
-        val descTop = barY - 44 - lift
-        val titleY = descTop - 26
-        val brandY = titleY - 56
+        val descTop = barY - 50 - lift
+        val titleY = descTop - 24
+        val brandY = titleY - 52
         val right = w - 42
 
         // الخلفية: تنور بعد ما الاسم يقرب يوصل
@@ -240,7 +240,7 @@ class IntroView(context: Context) : View(context) {
         art.draw(c, current, time, step, w / 2, artTop + (artEnd - artTop) * .5f, min(w * .94f, artEnd - artTop) / 100,
             if (changed == 0L) age - 1.35f else (time - changed) / 1000f, smooth((age - 1.35f) / .6f), finger)
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
-        val size = (w * .086f).coerceIn(26f, 34f)
+        val size = (w * .086f).coerceIn(26f, 34f) - 1f
         fun bar(top: Float, end: Float, a: Float) {
             if (end - top < 1f || a <= 0f) return
             paint.shader = null; paint.color = alpha(page.color, a * .25f)

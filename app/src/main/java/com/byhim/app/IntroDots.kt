@@ -16,6 +16,14 @@ class IntroDots(@Suppress("UNUSED_PARAMETER") face: Typeface) {
 
     fun scatter(force: Float) { shake = force / 12f }
 
+    private val centers = HashMap<Int, PointF>()
+    /** إزاحة بالخلايا تخلي كل رسمة في النص، وثابتة طول الحركة علشان متتهزش. */
+    private fun center(n: Int) = centers.getOrPut(n) {
+        val cells = (0 until FRAMES step 8).flatMap { frame(n, it).cells.asList() }
+        val xs = cells.map { it % Grid.SIZE }; val ys = cells.map { it / Grid.SIZE }
+        PointF((Grid.SIZE - 1 - (xs.minOrNull()!! + xs.maxOrNull()!!)) / 2f, (Grid.SIZE - 1 - (ys.minOrNull()!! + ys.maxOrNull()!!)) / 2f)
+    }
+
     private fun frame(n: Int, f: Int) = scenes.getOrPut(n) { arrayOfNulls(FRAMES) }.let { all ->
         all[f] ?: Grid.frame(n, f / FRAMES.toFloat()).let { px ->
             val cells = px.indices.filter { px[it] != 0 }.toIntArray()
@@ -31,10 +39,11 @@ class IntroDots(@Suppress("UNUSED_PARAMETER") face: Typeface) {
         val size = k * 100 / Grid.SIZE
         val clock = (time % 100_000) / 400f
         shake *= .9f.pow(step)
+        val off = center(n)
         for (i in now.cells.indices) {
             val cell = now.cells[i]
-            var x = cx + (cell % Grid.SIZE - Grid.SIZE / 2 + .5f) * size
-            var y = cy + (cell / Grid.SIZE - Grid.SIZE / 2 + .5f) * size
+            var x = cx + (cell % Grid.SIZE - Grid.SIZE / 2 + .5f + off.x) * size
+            var y = cy + (cell / Grid.SIZE - Grid.SIZE / 2 + .5f + off.y) * size
             val t = ((since - (i % 17) * .018f) / .7f).coerceIn(0f, 1f)
             if (t < 1f) {
                 val e = 1 - (1 - t).pow(3)

@@ -55,6 +55,7 @@ class Grid {
                     box(6f, 41f, 48f, 17f, SKY, 4f)
                     if (t > .78f) { disc(30f, 49.5f, 7f * seg(t, .78f, .86f), WHITE); if (t > .84f) check(30f, 49f, GREEN) }
                     else box(22f, 47f, 16f, 3f, WHITE, 1f)
+                    box(10f, 58f, 40f, 1.5f, GREY, .7f)
                     star(53f, 30f, 3f * wave(t, 2), GOLD); star(5f, 27f, 3f * wave(t, 3, 1f), WHITE)
                 }
                 1 -> { // عدسة بتدوّر في الورقة، تلاقي الغلطة، وتتصلح
@@ -73,6 +74,7 @@ class Grid {
                     line(x + 7, y + 7, x + 17, y + 17, 5f, ORANGE); ring(x, y, 10f, 3f, INK); line(x - 6, y - 3, x - 3, y - 6, 1.6f, SKY)
                 }
                 2 -> { // الطالب يسأل، JIN يرد، والفكرة تنور
+                    box(1f, 58f, 58f, 1.5f, GREY, .7f)
                     disc(12f, 39f, 8f, SKIN); box(3f, 49f, 18f, 11f, BLUE, 6f); box(4f, 30f, 16f, 5f, INK, 2f)
                     disc(9f, 39f, 1.2f, INK); disc(15f, 39f, 1.2f, INK)
                     if (t > .7f) line(9f, 43f, 15f, 43f, 1.4f, INK) else disc(12f, 43.5f, 1.3f, INK)
@@ -96,10 +98,11 @@ class Grid {
                     }
                 }
                 3 -> { // الطالب بيطلع السلم مادة مادة لحد العلم
+                    box(1f, 58f, 58f, 1.5f, GREY, .7f)
                     val colors = intArrayOf(SKY, LILAC, PINK, GOLD)
-                    for (k in 0..3) { box(3f + k * 14, 48f - k * 9, 13f, 11f + k * 9, colors[k], 2f); box(4f + k * 14, 49f - k * 9, 11f, 2f, WHITE) }
+                    for (k in 0..3) { box(3f + k * 14, 47f - k * 9, 13f, 11f + k * 9, colors[k], 2f); box(4f + k * 14, 48f - k * 9, 11f, 2f, WHITE) }
                     val s = (t / .2f).coerceAtMost(3f); val k = s.toInt().coerceAtMost(2); val j = if (s >= 3f) 1f else ease((s - k - .35f) / .65f)
-                    val x = 10f + 14 * (k + j); val y = 48f - 9 * (k + j) - sin(j * PI.toFloat()) * 7
+                    val x = 10f + 14 * (k + j); val y = 47f - 9 * (k + j) - sin(j * PI.toFloat()) * 7
                     disc(x, y - 13, 3.8f, SKIN); line(x, y - 9, x, y - 4, 4f, WHITE)
                     line(x, y - 4, x - 3, y - 1, 1.8f, WHITE); line(x, y - 4, x + 3, y - 1, 1.8f, WHITE)
                     val up = if (t > .65f) 5f else 0f
