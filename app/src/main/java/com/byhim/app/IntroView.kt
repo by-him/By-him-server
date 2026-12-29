@@ -36,6 +36,7 @@ class IntroView(context: Context) : View(context) {
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val art = IntroDots(face)
+    private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
     private var w = 0f; private var h = 0f; private var bottom = 0f
