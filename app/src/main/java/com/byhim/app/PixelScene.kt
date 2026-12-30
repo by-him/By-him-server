@@ -97,15 +97,8 @@ class PixelScene(private val res: Resources) {
         // الشط: JIN ماشي، الموجة تجيب إزازة، ولما ترجع تكشف النسخة مكتوبة على الرمل
         fun beach(alpha: Float) {
             val bmp = dawn.getOrPut(R.drawable.beach) { BitmapFactory.decodeResource(res, R.drawable.beach, BitmapFactory.Options().apply { inScaled = false }) }
-            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 9 / 1000).toInt() else 119
-            // مشي، الموجة وهي بتكشف الكتابة، وبعدين بيقرّب يبص
-            val r = raw.coerceAtLeast(0)
-            val fr = when {
-                r < 18 -> 16 + r
-                r < 36 -> 46 + (r - 18)
-                r < 54 -> 78 + (r - 36)
-                else -> 96 + (r - 54) % 24
-            }
+            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 120 / 7000).toInt() else 119
+            val fr = if (raw < 120) raw.coerceAtLeast(0) else 96 + (raw - 120) % 24
             bgPaint.alpha = (alpha * 255).toInt()
             canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
             if (fr >= 48) sandText(canvas, fr, px, alpha)
@@ -263,33 +256,6 @@ class PixelScene(private val res: Resources) {
         }
     }
     private var lastEyeX = 0f
-    private var speech: String? = null
-    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = res.getFont(R.font.readex); fontVariationSettings = "'wght' 700"; textAlign = Paint.Align.CENTER
-    }
-
-    /** فقاعة بحواف بيكسل فوق دماغ الشخصية. */
-    private fun bubble(canvas: Canvas, text: String, alpha: Float) {
-        val q = cell / 2
-        words.textSize = cell * 4.4f
-        val half = words.measureText(text) / 2 + q * 5
-        val head = left + 16 * cell
-        val mid = max(half + 8, head)
-        val bottom = top + 20 * cell; val high = words.textSize + q * 7
-        fun box(l: Float, t: Float, r: Float, b: Float, color: Int) {
-            paint.color = color; paint.alpha = (alpha * 255).toInt(); canvas.drawRect(l, t, r, b, paint)
-        }
-        val ink = 0xFF1C0E30.toInt(); val white = 0xFFFFFFFF.toInt()
-        box(mid - half + q, bottom - high - q, mid + half - q, bottom + q, ink)
-        box(mid - half - q, bottom - high + q, mid + half + q, bottom - q, ink)
-        box(mid - half + q, bottom - high, mid + half - q, bottom, white)
-        box(mid - half, bottom - high + q, mid + half, bottom - q, white)
-        box(head - q * 3, bottom, head + q * 3, bottom + q * 2, ink); box(head - q * 2, bottom, head + q * 2, bottom + q, white)
-        box(head - q, bottom + q * 2, head + q, bottom + q * 3, ink); box(head - q, bottom + q, head + q, bottom + q * 2, white)
-        words.color = ink; words.alpha = (alpha * 255).toInt()
-        canvas.drawText(text, mid, bottom - high / 2 + words.textSize * .34f, words)
-    }
-
     /** عيون مفتوحة رايحة ناحية الصباع. اللي قاعد بضهره بيلف وشه. */
     private fun lookAtFinger(n: Int) {
         fun put(x: Int, y: Int, c: Int) { if (x in 0 until S && y in 0 until S) grid[y * S + x] = c }
@@ -458,14 +424,28 @@ class PixelScene(private val res: Resources) {
     }
 
     /** المكتبة: القصة بتتعرض مرة واحدة لقدّام، وبعدها لوب القراءة. */
-    /** ٦ ثواني بالسرعة الأصلية: ٣ مشاهد كل واحد ثانيتين، والباقي بنسبقه. */
-    private val shots = arrayOf(intArrayOf(0, 42, 102), intArrayOf(0, 54, 144), intArrayOf(0, 120, 162), intArrayOf(0, 90, 210))
+    private class Part(val from: Int, val to: Int, val seconds: Float)
+
+    /** قصة كل صفحة: من فريم لفريم في مدة محددة. الصفحتين الأولانيين كل الفريمات في ٧ ثواني. */
+    private fun board(n: Int): List<Part> = when (n) {
+        // المحادثة: يكلمه ويرد، وبعدين ما يردش، "هسأل Claude أحسن"، السكينة والخضّة، وخلاص
+        2 -> listOf(Part(0, 100, 5.5f), Part(100, 128, 2.5f), Part(128, 144, 1.5f))
+        // المستوى: النتيجة على القمر، ينزعج، مذاكرة والشمس والقمر بيلفوا، ١٠٠٪، ينام ويحلم إنه بيضرب JIN
+        3 -> listOf(Part(36, 48, .7f), Part(48, 72, 1.8f), Part(72, 150, 2.1f), Part(150, 168, .8f),
+            Part(168, 192, .9f), Part(192, 228, 2.7f))
+        else -> listOf(Part(0, sheet(n).width / S, 7f))
+    }
 
     private fun libraryFrame(n: Int, seconds: Float, count: Int): Int {
-        val f = (max(0f, seconds) * 9f).toInt()
-        if (f < 54) return (shots[n][f / 18] + f % 18).coerceAtMost(count - 1)
-        val loop = 18
-        return count - loop + (f - 54) % loop
+        var t = max(0f, seconds)
+        val parts = board(n)
+        for (p in parts) {
+            if (t < p.seconds) return (p.from + (t / p.seconds * (p.to - p.from)).toInt()).coerceAtMost(min(p.to, count) - 1)
+            t -= p.seconds
+        }
+        val end = min(parts.last().to, count)
+        val loop = if (n == 2) 8 else 18
+        return end - loop + (t * 9f).toInt() % loop
     }
 
     private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -587,7 +567,11 @@ class PixelScene(private val res: Resources) {
         left = snap(cx - cell * r.exactCenterX())
         top = floor - 63 * cell
         floorY = top + 63 * cell
-        lastSeconds = if (moving) since else 60f
+        lastSeconds = when {
+            !moving -> 60f
+            n < 4 -> libraryFrame(n, since - paused / 1000f, sheet(n).width / S) / 9f
+            else -> since
+        }
         val px = scenePx(cx * 2, floorY)
         val t = (time - changed) / TRANSITION.toFloat()
         val changing = from != null && t < 1f
@@ -625,11 +609,6 @@ class PixelScene(private val res: Resources) {
         if (slapping) slap(time, finger)
         else sheet(n).getPixels(grid, 0, S, (if (looking) 0 else frame) * S, 0, S, S)
         if (looking && n != 2) lookAtFinger(n)
-        speech = null
-        if (n == 2 && !slapping && !looking && frame < 100) {
-            for (y in 0 until 21) for (x in 0 until 33) grid[y * S + x] = 0
-            speech = if (frame < 50) "مش فاهم المسألة دي!" else "اشرحهالي يا جين"
-        }
         reflect(n, px, snap(cx - 90 * px))
         }
         if (changing) {
@@ -663,11 +642,10 @@ class PixelScene(private val res: Resources) {
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
-        speech?.let { bubble(canvas, it, real) }
     }
 
     /** كل صفحة ليها نفس المدة. */
-    fun duration() = 6f
+    fun duration(n: Int) = board(n.coerceIn(0, 3)).sumOf { it.seconds.toDouble() }.toFloat()
 
     companion object { const val TRANSITION = 700L }
 }
