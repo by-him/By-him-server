@@ -15,16 +15,16 @@ private class Page(val a: String, val b: String, val desc: String, val color: In
 // ألوان صريحة: كل صفحة ليها لون واضح
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
-        0xFFC77D2E.toInt()),
+        0xFFD98E3F.toInt()),
     Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
-        0xFFE85D8E.toInt()),
+        0xFF4FA94D.toInt()),
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
-        0xFF6C5CE7.toInt()),
+        0xFFE86A9A.toInt()),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFFE8663D.toInt()),
+        0xFF3F7FD6.toInt()),
     // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
-        0xFF0E9FBF.toInt()))
+        0xFF2F9DB0.toInt()))
 
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
@@ -43,6 +43,12 @@ class IntroView(context: Context) : View(context) {
     private val screen = RectF()
 
     private var i = 0; private var old = 0; private var done = false
+    // لون صفحة "قريبًا" من ليلها
+    private fun themeColor(n: Int) = if (n >= pages.size) 0xFF8A62C4.toInt() else pages[n].color
+    private fun deep(color: Int) = Color.rgb(Color.red(color) / 7, Color.green(color) / 7, Color.blue(color) / 7)
+    private fun blend(a: Int, b: Int, t: Float) = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
     private var born = 0L; private var changed = 0L; private var last = 0L
     private var progress = 0f
     private val open = FloatArray(pages.size).also { it[0] = 1f }
@@ -161,7 +167,7 @@ class IntroView(context: Context) : View(context) {
 
     private fun buildLayouts() {
         layouts = (0..pages.size).map { n ->
-            val color = pages[min(n, pages.size - 1)].color
+            val color = themeColor(n)
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
                 else pages[n].desc
             val tp = textPaint(400).apply {
@@ -250,17 +256,30 @@ class IntroView(context: Context) : View(context) {
         val artW = w - 24
         val artH = artEnd - artTop
         artBottom = artEnd
+        art.version = installed
         art.draw(c, current, pages[min(current, pages.size - 1)].color, time, step, w / 2,
             artTop + (artEnd - artTop) * .5f, artW, artH,
-            if (changed == 0L) age - 1.35f else (time - changed) / 1000f, smooth((age - 1.35f) / .6f), finger)
+            if (changed == 0L) age - 1.35f else max(0f, (time - changed - PixelScene.TRANSITION) / 1000f), smooth((age - 1.35f) / .6f), finger)
+        // التدرج اللي تحت بلون الصفحة، ويتحول مع تناثر البيكسلات
+        val fade = smooth((time - changed) / PixelScene.TRANSITION.toFloat())
+        val tone = deep(if (changed == 0L) themeColor(current) else blend(themeColor(prev), themeColor(current), fade))
+        val tintTop = art.floorY + 4
+        paint.style = Paint.Style.FILL; paint.color = Color.BLACK
+        paint.shader = LinearGradient(0f, tintTop, 0f, h, intArrayOf(alpha(tone, 0f), alpha(tone, .88f), tone),
+            floatArrayOf(0f, .38f, 1f), Shader.TileMode.CLAMP)
+        paint.alpha = (light * 255).toInt()
+        c.drawRect(0f, tintTop, w, h, paint)
+        paint.shader = null
+
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
         val size = (w * .086f).coerceIn(26f, 34f) - 1f
         fun bar(top: Float, end: Float, a: Float) {
             if (end - top < 1f || a <= 0f) return
-            paint.shader = null; paint.color = alpha(page.color, a * .25f)
+            val tint = themeColor(current)
+            paint.shader = null; paint.color = alpha(tint, a * .25f)
             c.drawRoundRect(w - 29.5f, top, w - 21.5f, end, 4f, 4f, paint)
             paint.color = Color.BLACK
-            paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(page.color, a * .4f), alpha(Color.WHITE, a), alpha(page.color, a * .4f)), null, Shader.TileMode.CLAMP)
+            paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(tint, a * .4f), alpha(Color.WHITE, a), alpha(tint, a * .4f)), null, Shader.TileMode.CLAMP)
             c.drawRoundRect(w - 27, top, w - 24, end, 1.5f, 1.5f, paint)
             paint.shader = null
         }
@@ -325,8 +344,9 @@ class IntroView(context: Context) : View(context) {
         if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
         c.restore()
         val reading = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
-        if (!done && !held && !reading && age > 2.4f) {
-            progress = min(1f, progress + step / 480f)
+        val ready = if (changed == 0L) age > 1.35f else time - changed > PixelScene.TRANSITION
+        if (!done && !held && !reading && ready && i < pages.size - 1) {
+            progress = min(1f, progress + step / 60f / art.duration(i))
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // الأنيميشن بيتكرر طول ما الصفحة ظاهرة، ويقف لوحده لما التطبيق يتغطى
@@ -334,7 +354,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
-        val color = pages[min(n, pages.size - 1)].color
+        val color = themeColor(n)
         val soft = mix(color, .18f)
         var x = right
         var k = 0
@@ -449,7 +469,7 @@ class IntroView(context: Context) : View(context) {
     private fun doneButton(c: Canvas, time: Long, barY: Float) {
         val a = ease((time - changed) / 700f)
         val r = RectF(24f, barY - 26, w - 24, barY + 26)
-        paint.shader = null; paint.color = alpha(pages.last().color, .85f * a)
+        paint.shader = null; paint.color = alpha(themeColor(pages.size), .85f * a)
         c.drawRoundRect(r, 26f, 26f, paint)
         semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)

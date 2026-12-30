@@ -10,36 +10,31 @@ private const val S = 64
 class PixelScene(private val res: Resources) {
     private val sheets = HashMap<Int, Bitmap>()
     private val bounds = HashMap<Int, Rect>()
-    private val grid = IntArray(S * S); private val old = IntArray(S * S)
-    private val oldX = FloatArray(S * S); private val oldY = FloatArray(S * S)
+    private val grid = IntArray(S * S)
     private val ox = FloatArray(S * S); private val oy = FloatArray(S * S)
     private val vx = FloatArray(S * S); private val vy = FloatArray(S * S)
-    private val paint = Paint()
-    private var page = -1; private var oldCount = 0; private var oldCell = 0f
+    private val paint = Paint().apply { isAntiAlias = false }
+    private var page = -1
     private var left = 0f; private var top = 0f; private var cell = 0f
     private var born = 0L; private var changed = -10000L
     private var lookUntil = 0L; private var side = 1; private var wind = 0f; private var waveUntil = 0L; private var touching = false
-    private var oldPage = -1
-    private val backs = HashMap<Int, Bitmap>(); private val dst = RectF(); private val bgPaint = Paint().apply { isFilterBitmap = false }
+    private val dst = RectF(); private val bgPaint = Paint().apply { isFilterBitmap = false }
     private var jumpAt = -10000L
-    private val skies = HashMap<Int, Bitmap>(); private var starAt = -10000L; private var turnAt = -10000L
-    private var skyPage = -1; private var prevSky = -1
+    private val skies = HashMap<Int, Bitmap>(); private var starAt = -10000L
     private var clouds: Bitmap? = null
     private val dawn = HashMap<Int, Bitmap>()
 
     /** مشهد لكل صفحة، واللمسة ليها رد فعل حوالين الشخصية. */
     private fun pageSky(canvas: Canvas, n: Int, time: Long, w: Float, ground: Float, shown: Float, seconds: Float) {
-        val ids = intArrayOf(R.drawable.sky_0, R.drawable.sky_1, R.drawable.sky_2, R.drawable.sky_3, R.drawable.sky_4, R.drawable.sky_5)
-        fun strip(i: Int) = skies.getOrPut(i) { BitmapFactory.decodeResource(res, ids[i], BitmapFactory.Options().apply { inScaled = false }) }
-        if (n != skyPage) { prevSky = skyPage; skyPage = n; turnAt = time; starAt = -10000L }
+        fun strip() = skies.getOrPut(0) { BitmapFactory.decodeResource(res, R.drawable.sky_0, BitmapFactory.Options().apply { inScaled = false }) }
         val since = time - starAt
         val f = if (since < 1200) 8 + (since / 150).toInt() else (time / 300 % 8).toInt()
-        val px = max(w / 180f, ground / 262f)
-        dst.set(w / 2 - 90 * px, ground - 262 * px, w / 2 + 90 * px, ground + 58 * px)
-        val t = ((time - turnAt) / 700f).coerceIn(0f, 1f)
+        val px = scenePx(w, ground)
+        val left0 = snap(w / 2 - 90 * px)
+        dst.set(left0, ground - 262 * px, left0 + 180 * px, ground + 58 * px)
         fun put(i: Int, frame: Int, alpha: Float) {
             bgPaint.alpha = (alpha * 255).toInt()
-            canvas.drawBitmap(strip(i), Rect(frame * 180, 0, frame * 180 + 180, 320), dst, bgPaint)
+            canvas.drawBitmap(strip(), Rect(frame * 180, 0, frame * 180 + 180, 320), dst, bgPaint)
         }
         // صفحة المرج: سما ثابتة، غيوم ماشية، وشجر وزرع بيتهزوا مع الهوا
         fun meadow(alpha: Float) {
@@ -99,68 +94,146 @@ class PixelScene(private val res: Resources) {
             both(R.drawable.lake_night_land, R.drawable.lake_day_land)
             canvas.restore()
         }
-        fun show(i: Int, frame: Int, alpha: Float) = when (i) { 1 -> meadow(alpha); 2 -> school(alpha); 3 -> lake(alpha); else -> put(i, frame, alpha) }
-        if (t < 1f && prevSky >= 0) { show(prevSky, 0, shown); show(n, f, shown * t) } else show(n, f, shown)
+        // الشط: JIN ماشي، الموجة تجيب إزازة، ولما ترجع تكشف النسخة مكتوبة على الرمل
+        fun beach(alpha: Float) {
+            val bmp = dawn.getOrPut(R.drawable.beach) { BitmapFactory.decodeResource(res, R.drawable.beach, BitmapFactory.Options().apply { inScaled = false }) }
+            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 9 / 1000).toInt() else 119
+            val fr = if (raw < 120) raw.coerceAtLeast(0) else 96 + (raw - 96) % 24
+            bgPaint.alpha = (alpha * 255).toInt()
+            canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
+            if (raw >= 48) sandText(canvas, fr, px, alpha)
+        }
+        // لسه بنبني: الشخصية و JIN مع بعض، و"قريبًا" كبيرة بنفس بيكسل المشهد
+        fun coming(alpha: Float) {
+            val bmp = dawn.getOrPut(R.drawable.coming) { BitmapFactory.decodeResource(res, R.drawable.coming, BitmapFactory.Options().apply { inScaled = false }) }
+            val fr = if (android.animation.ValueAnimator.areAnimatorsEnabled()) (time / 140 % 16).toInt() else 0
+            bgPaint.alpha = (alpha * 255).toInt()
+            canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
+            canvas.drawBitmap(soon, null, RectF(dst.left, dst.top + 96 * px, dst.right, dst.top + 176 * px), bgPaint)
+        }
+        fun show(i: Int, frame: Int, alpha: Float) = when (i) { 0 -> put(i, frame, alpha); 1 -> meadow(alpha); 2 -> school(alpha); 3 -> lake(alpha); 4 -> beach(alpha); else -> coming(alpha) }
+        show(n, f, shown)
         if (n == 0) { // غيوم بتعدي ورا الشباك قدّام القمر
             val bmp = clouds ?: BitmapFactory.decodeResource(res, R.drawable.clouds_0, BitmapFactory.Options().apply { inScaled = false }).also { clouds = it }
             val c = (time / 450 % 64).toInt()
             val l = w / 2 - 48 * px; val u = ground - 218 * px
-            bgPaint.alpha = (shown * (if (prevSky >= 0) t else 1f) * 255).toInt()
+            bgPaint.alpha = (shown * 255).toInt()
             canvas.drawBitmap(bmp, Rect(c * 96, 0, c * 96 + 96, 188), RectF(l, u, l + 96 * px, u + 188 * px), bgPaint)
         }
+    }
+
+    private val soon: Bitmap by lazy {
+        Bitmap.createBitmap(180, 80, Bitmap.Config.ARGB_8888).also { b ->
+            val p = Paint().apply {
+                isAntiAlias = false; textAlign = Paint.Align.CENTER; textSize = 52f
+                typeface = res.getFont(R.font.readex); fontVariationSettings = "'wght' 700"
+            }
+            val c = Canvas(b)
+            p.color = 0xFF2A1B3D.toInt(); c.drawText("قريبًا", 92f, 58f, p)
+            p.color = 0xFFFFE6B0.toInt(); c.drawText("قريبًا", 90f, 55f, p)
+        }
+    }
+
+    private class Lamp(val x: Float, val y: Float, val color: Int, val power: Float, val reach: Float)
+    private val lamps = arrayOf(
+        arrayOf(Lamp(30f, 101f, 0xFFD696, .55f, 90f), Lamp(150f, 101f, 0xFFD696, .55f, 90f)),
+        arrayOf(Lamp(140f, 70f, 0xFFE8B4, .85f, 200f)),
+        arrayOf(Lamp(145f, 165f, 0xFFC4A0, .8f, 110f)),
+        arrayOf(Lamp(90f, 75f, 0xE6E0D0, .7f, 180f)))
+    private val litColor = IntArray(S * S)
+
+    private fun solid(x: Int, y: Int) = x in 0 until S && y in 0 until S && grid[y * S + x] ushr 24 == 255
+
+    /** النور بينعكس على الشخصية: لمعة على الحرف المواجه للمصدر وظل خفيف على الناحية التانية. */
+    private fun reflect(n: Int, px: Float, sceneLeft: Float) {
+        val k = cell / px
+        for (i in grid.indices) {
+            val c = grid[i]; litColor[i] = c
+            if (c ushr 24 != 255) continue
+            val gx = i % S; val gy = i / S
+            val sx = (left + gx * cell - sceneLeft) / px; val sy = 262f - (63 - gy) * k
+            var r = Color.red(c).toFloat(); var g = Color.green(c).toFloat(); var b = Color.blue(c).toFloat()
+            for (l in lamps[n]) {
+                val dx = l.x - sx; val dy = l.y - sy
+                val d = hypot(dx, dy).coerceAtLeast(1f)
+                val fall = l.power / (1 + (d / l.reach).pow(2))
+                val ox = if (abs(dx / d) > .38f) sign(dx).toInt() else 0
+                val oy = if (abs(dy / d) > .38f) sign(dy).toInt() else 0
+                // بيكسلين لقدّام علشان الإطار الغامق ما ياكلش اللمعة
+                val near = !solid(gx + ox, gy + oy) || !solid(gx + 2 * ox, gy + 2 * oy)
+                val far = !near && (!solid(gx - ox, gy - oy) || !solid(gx - 2 * ox, gy - 2 * oy))
+                val a = fall * (if (near) .5f else .12f)
+                r += (Color.red(l.color) - r) * a; g += (Color.green(l.color) - g) * a; b += (Color.blue(l.color) - b) * a
+                if (far) { val dim = 1 - .25f * fall; r *= dim; g *= dim; b *= dim }
+            }
+            litColor[i] = Color.rgb(r.toInt(), g.toInt(), b.toInt())
+        }
+    }
+
+    /** رقم النسخة المتثبتة، بيتكتب على الرمل. */
+    var version = ""
+    private var beachAt = 0L
+    private val density = res.displayMetrics.density
+    private fun snap(v: Float) = round(v * density) / density
+    /** بيكسل المشهد = عدد صحيح من بيكسلات الشاشة، علشان المربعات تطلع متساوية. */
+    private fun scenePx(w: Float, ground: Float) = ceil(max(w / 180f, ground / 262f) * density - .02f) / density
+
+    private val glyphs = mapOf(
+        'B' to "11110 10001 10001 11110 10001 10001 11110", 'Y' to "10001 10001 01010 00100 00100 00100 00100",
+        'H' to "10001 10001 10001 11111 10001 10001 10001", 'I' to "11111 00100 00100 00100 00100 00100 11111",
+        'M' to "10001 11011 10101 10101 10001 10001 10001", 'V' to "10001 10001 10001 10001 01010 01010 00100",
+        '.' to "00000 00000 00000 00000 00000 01100 01100", '0' to "01110 10001 10011 10101 11001 10001 01110",
+        '1' to "00100 01100 00100 00100 00100 00100 01110", '2' to "01110 10001 00001 00010 00100 01000 11111",
+        '3' to "11110 00001 00001 01110 00001 00001 11110", '4' to "00010 00110 01010 10010 11111 00010 00010",
+        '5' to "11111 10000 11110 00001 00001 10001 01110", '6' to "00110 01000 10000 11110 10001 10001 01110",
+        '7' to "11111 00001 00010 00100 01000 01000 01000", '8' to "01110 10001 10001 01110 10001 10001 01110",
+        '9' to "01110 10001 10001 01111 00001 00010 01100").mapValues { it.value.replace(" ", "") }
+
+    /** نفس حركة الموجة اللي في الرسمة: الكتابة بتظهر من ورا المية وهي راجعة. */
+    private fun waveFront(f: Int): Float {
+        val idle = 208f + 3f * sin(f * PI.toFloat() / 12)
+        if (f !in 48..68) return idle
+        val t = (f - 48) / 20f
+        return 260f + (idle - 260f) * (t * t * (3 - 2 * t))
+    }
+
+    private fun sandText(canvas: Canvas, f: Int, px: Float, alpha: Float) {
+        val number = version.takeWhile { it.isDigit() || it == '.' }
+        canvas.save()
+        canvas.clipRect(dst.left, dst.top + (waveFront(f) + 3) * px, dst.right, dst.bottom)
+        fun line(text: String, y: Int) {
+            // الرقم الطويل بيصغّر علشان يفضل جنب JIN
+            val unit = if (text.length * 12 <= 90) 2 else 1
+            val start = 116 - (text.length * 6 - 1) * unit / 2
+            for (pass in 0..1) {
+                paint.color = if (pass == 0) 0xFFF0D29C.toInt() else 0xFF5A3A1E.toInt()
+                paint.alpha = (alpha * 255).toInt()
+                val drop = if (pass == 0) 1 else 0
+                text.forEachIndexed { k, ch ->
+                    glyphs[ch]?.forEachIndexed { j, bit ->
+                        if (bit == '1') {
+                            val x = dst.left + (start + (k * 6 + j % 5) * unit) * px
+                            val v = dst.top + (y + j / 5 * unit + drop) * px
+                            canvas.drawRect(x, v, x + unit * px, v + unit * px, paint)
+                        }
+                    }
+                }
+            }
+        }
+        line("BY HIM", 226)
+        if (number.isNotEmpty()) line("V$number", 244)
+        canvas.restore()
     }
 
     /** بيتنده لما التليفون المفروض يهتز. */
     var onBuzz: (() -> Unit)? = null
     private var lastFrame = -1
 
-    private val glowPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN) }
-    private val shadePaint = Paint()
-
-    private fun radial(canvas: Canvas, p: Paint, x: Float, y: Float, r: Float, inner: Int, outer: Int) {
-        p.shader = RadialGradient(x, y, r, inner, outer, Shader.TileMode.CLAMP)
-        canvas.drawPaint(p)
-    }
-
-    /** إضاءة ناعمة خارجة من مصدرها: توهج قريب وهالة واسعة بتدوب بالتدريج. */
-    private fun soft(c: Canvas, p: Paint, x: Float, y: Float, rx: Float, ry: Float, color: Int, v: Float) {
-        val stops = FloatArray(12) { it / 11f }
-        val tail = exp(-4f)
-        val colors = IntArray(12) { val t = stops[it]; val k = (exp(-4f * t * t) - tail) / (1 - tail)
-            (color and 0xFFFFFF) or ((v * k * 255).toInt() shl 24) }
-        p.shader = RadialGradient(0f, 0f, 1f, colors, stops, Shader.TileMode.CLAMP)
-        p.isDither = true
-        c.save(); c.translate(x, y); c.scale(rx, ry); c.drawCircle(0f, 0f, 1f, p); c.restore()
-    }
-
-    private fun light(canvas: Canvas, n: Int, time: Long, w: Float, ground: Float, shown: Float) {
-        if (n > 2) return // صفحة البحر منوّرة من رسمتها
-        val px = max(w / 180f, ground / 262f)
-        fun glow(x: Float, y: Float, rx: Float, ry: Float, color: Int, v: Float) =
-            soft(canvas, glowPaint, w / 2 + (x - 90) * px, ground + (y - 262) * px, rx * px, ry * px, color, v * shown)
-        shadePaint.shader = RadialGradient(w / 2, ground - 110 * px, 250 * px,
-            intArrayOf(0, 0, ((if (n == 0) .5f else if (n == 1) .22f else .08f) * shown * 255).toInt() shl 24 or 0x140A18),
-            floatArrayOf(0f, .3f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawPaint(shadePaint)
-        if (n == 0) for (x in floatArrayOf(30f, 150f)) {
-            glow(x, 101f, 22f, 22f, 0xFFD9A0, .6f)
-            glow(x, 110f, 90f, 100f, 0xFFB866, .26f)
-            glow(x, 262f, 60f, 16f, 0xFFB866, .22f)
-        } else if (n == 2) {
-            glow(145f, 165f, 30f, 30f, 0xFFF0CC, .6f)
-            glow(145f, 165f, 130f, 110f, 0xFFB880, .3f)
-        } else {
-            glow(140f, 70f, 36f, 36f, 0xFFF0C0, .75f)
-            glow(140f, 70f, 170f, 170f, 0xFFD890, .3f)
-            glow(100f, 262f, 110f, 22f, 0xFFD890, .16f)
-        }
-    }
-
     fun scatter(force: Float) { jumpAt = android.os.SystemClock.uptimeMillis() }
 
     private fun sheet(n: Int) = sheets.getOrPut(n) {
         val id = intArrayOf(R.drawable.intro_0, R.drawable.intro_1, R.drawable.intro_2,
-            R.drawable.intro_3, R.drawable.intro_4, R.drawable.intro_5)[n.coerceIn(0, 5)]
+            R.drawable.intro_3)[n.coerceIn(0, 3)]
         BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false })
     }
 
@@ -187,16 +260,6 @@ class PixelScene(private val res: Resources) {
     }
 
     private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-
-    private fun keep() {
-        oldCount = 0
-        for (i in grid.indices) if (grid[i] ushr 24 != 0) {
-            old[oldCount] = grid[i]
-            oldX[oldCount] = left + (i % S) * cell + ox[i]; oldY[oldCount] = top + (i / S) * cell + oy[i]
-            oldCount++
-        }
-        oldCell = cell
-    }
 
     private val airX = FloatArray(40); private val airY = FloatArray(40)
     private val airVX = FloatArray(40); private val airVY = FloatArray(40)
@@ -242,19 +305,43 @@ class PixelScene(private val res: Resources) {
         }
     }
 
-    /** الأرض والمنظر بنفس حجم بيكسل الشخصية، علشان يبقوا مشهد واحد. */
-    private fun scenery(canvas: Canvas, n: Int, time: Long, cx: Float, shown: Float) {
-        val ids = intArrayOf(R.drawable.bg_0, R.drawable.bg_1, R.drawable.bg_2, R.drawable.bg_3, R.drawable.bg_4)
-        fun put(k: Int, a: Float) {
-            val bmp = backs.getOrPut(k) { BitmapFactory.decodeResource(res, ids[k], BitmapFactory.Options().apply { inScaled = false }) }
-            val y = top + 63 * cell - 150 * cell
-            dst.set(cx - 36 * cell, y, cx + 36 * cell, y + 200 * cell)
-            bgPaint.alpha = (a * 255).toInt()
-            canvas.drawBitmap(bmp, null, dst, bgPaint)
+    /** خط الأرض بالـ dp، علشان التدرج اللي تحت يبدأ منه. */
+    var floorY = 0f
+        private set
+    private var lastSeconds = 60f
+    private var from: IntArray? = null; private var to: IntArray? = null
+    private var cols = 0; private var rows = 0; private var block = 1f
+
+    /** صورة الصفحة كلها مربعات: كل مربع بيكسل واحد. */
+    private fun snapshot(n: Int, time: Long, w: Float, seconds: Float): IntArray {
+        val bmp = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.scale(1 / block, 1 / block)
+        pageSky(c, n.coerceIn(0, 5), time, w, floorY, 1f, seconds)
+        if (n < 4) for (i in grid.indices) {
+            val color = litColor[i]
+            if (color ushr 24 == 0) continue
+            paint.color = color
+            val x = left + (i % S) * cell; val y = top + (i / S) * cell
+            c.drawRect(x, y, x + cell, y + cell, paint)
         }
-        val t = ((time - changed) / 700f).coerceIn(0f, 1f)
-        if (t < 1f && oldPage >= 0) put(oldPage.coerceAtMost(4), shown)
-        put(n, shown * t)
+        return IntArray(cols * rows).also { bmp.getPixels(it, 0, cols, 0, 0, cols, rows); bmp.recycle() }
+    }
+
+    /** البيكسلات تتناثر من الصفحة القديمة وتتلمّ تكوّن الجديدة. */
+    private fun scatterPixels(canvas: Canvas, a: IntArray, b: IntArray, t: Float, shown: Float) {
+        for (i in a.indices) {
+            val h1 = (i * 37 % 101) / 101f; val h2 = (i * 53 % 97) / 97f; val h3 = (i * 29 % 89) / 89f
+            val e = ease((t - h1 * .3f) / .7f)
+            val c = if (e < .5f) a[i] else b[i]
+            if (c ushr 24 == 0) continue
+            val wave = sin(e * PI.toFloat())
+            val reach = wave * block * (6 + h3 * 22)
+            val x = (i % cols) * block + cos(h2 * 6.28f) * reach
+            val y = (i / cols) * block + sin(h2 * 6.28f) * reach
+            val size = block * (1 - .45f * wave)
+            paint.color = c; paint.alpha = (shown * (c ushr 24)).toInt()
+            canvas.drawRect(x, y, x + size, y + size, paint)
+        }
     }
 
     fun draw(canvas: Canvas, n: Int, color: Int, time: Long, step: Float, cx: Float, cy: Float, width: Float, height: Float,
@@ -264,19 +351,37 @@ class PixelScene(private val res: Resources) {
         if (born == 0L) born = time
         if (n != page) {
             lastFrame = -1
-            if (page >= 0) { keep(); changed = time; oldPage = page }
+            from = null; to = null
+            // الصورة القديمة بتتاخد قبل ما المقاسات تتغير
+            if (page >= 0 && moving && cols > 0) { from = snapshot(page, time, cx * 2, lastSeconds); changed = time }
+            starAt = -10000L
+            if (n == 4) beachAt = time + if (from != null) TRANSITION else 0L
             page = n
         }
         wind += ((if (finger != null) (finger.x - cx) / width * 2f else 0f) - wind) * .08f
-        val r = boundsOf(n)
+        val r = boundsOf(n.coerceAtMost(3))
         // أكبر مقاس، والأرض ثابتة فوق النصوص بمسافة
         cell = min((width + 16) / r.width(), height / (S - r.top + 2))
-        val floor = cy + height / 2 - cell
-        if (n <= 3) cell *= .72f
-        left = cx - cell * r.exactCenterX()
+        val floor = snap(cy + height / 2 - cell)
+        // بيكسل الشخصية = ٢ بيكسل من المشهد بالظبط (أو ١ لو المساحة ضيقة)
+        val unit = scenePx(cx * 2, floor)
+        cell = if ((64 - r.top + 2) * unit * 2 <= height) unit * 2 else unit
+        left = snap(cx - cell * r.exactCenterX())
         top = floor - 63 * cell
-        pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, top + 63 * cell, shown,
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) since else 60f)
+        floorY = top + 63 * cell
+        lastSeconds = if (moving) since else 60f
+        val px = scenePx(cx * 2, floorY)
+        val t = (time - changed) / TRANSITION.toFloat()
+        val changing = from != null && t < 1f
+        // الصفحة الجديدة بتظهر في آخر الانتقال علشان مفيش قفزة
+        val real = if (changing) shown * ((t - .8f) / .2f).coerceIn(0f, 1f) else shown
+        if (!changing) {
+            from = null; to = null
+            block = 3 * px
+            cols = ceil(cx * 2 / block).toInt(); rows = ceil((floorY + 58 * px) / block).toInt()
+            pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, shown, lastSeconds)
+        }
+        if (n >= 4) grid.fill(0) // الشط مرسوم كامل، مفيش شخصية فوقيه
         if (touching && finger == null) starAt = time
         if (touching && finger == null) waveUntil = time + 1400
         touching = finger != null
@@ -286,6 +391,7 @@ class PixelScene(private val res: Resources) {
             val dx = finger.x - cx; val dy = finger.y - cy
             side = if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 2) else (if (dy < 0) 3 else 4)
         }
+        if (n < 4) {
         val count = sheet(n).width / S
         val frame = when {
             !moving -> count - 1
@@ -303,15 +409,22 @@ class PixelScene(private val res: Resources) {
             else -> 0
         }
         sheet(n).getPixels(grid, 0, S, frame * S, row * S, S, S)
+        reflect(n, px, snap(cx - 90 * px))
+        }
+        if (changing) {
+            val old = from!!
+            canvas.drawColor(0xFF0E0A18.toInt())
+            val next = to ?: snapshot(n, time, cx * 2, 0f).also { to = it }
+            scatterPixels(canvas, old, next, t, shown)
+            if (real <= 0f) return
+            pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, real, lastSeconds)
+        }
+        if (n >= 4) return
 
         val enter = if (moving) ease((time - born) / 900f) else 1f
         val hop = (time - jumpAt) / 500f
         val float = if (!moving) 0f else 0f -
             (if (hop in 0f..1f) sin(hop * PI.toFloat()) * cell * 3 else 0f) - (1 - enter) * cell * 26
-        val t = if (moving) (time - changed) / 950f else 1f
-        val morph = t < 1f && oldCount > 0
-        val total = if (morph) grid.count { it ushr 24 != 0 } else 0
-        var k = 0
         val dt = step.coerceAtMost(2f)
         val radius = cell * 7
         for (i in grid.indices) {
@@ -323,27 +436,18 @@ class PixelScene(private val res: Resources) {
             }
             vx[i] = (vx[i] - ox[i] * .14f * dt) * .76f; vy[i] = (vy[i] - oy[i] * .14f * dt) * .76f
             ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
-            var c = grid[i]
+            var c = litColor[i]
             if (c ushr 24 == 0) continue
             rx += ox[i]; ry += oy[i]
-            var size = cell
-            if (morph) {
-                val from = (k.toLong() * oldCount / total).toInt()
-                val h1 = (k * 37 % 101) / 101f; val h2 = (k * 53 % 97) / 97f
-                val e = ease((t - h1 * .3f) / .7f)
-                val burst = sin(e * PI.toFloat()) * cell * 8
-                rx = oldX[from] + (rx - oldX[from]) * e + cos(h2 * 6.28f) * burst
-                ry = oldY[from] + (ry - oldY[from]) * e + sin(h2 * 6.28f) * burst
-                size = (oldCell + (cell - oldCell) * e) * (1 - .3f * sin(e * PI.toFloat()))
-                if (e < .5f) c = old[from]
-                k++
-            }
-            paint.color = c; paint.alpha = (shown * (c ushr 24)).toInt()
-            val seam = if (!morph && c ushr 24 == 255 && shown >= 1f) 1f else 0f // يقفل الخطوط الرفيعة بين البيكسلات
-            canvas.drawRect(rx, ry, rx + size + seam, ry + size + seam, paint)
+            paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
+            canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
-        light(canvas, n, time, cx * 2, top + 63 * cell, shown)
     }
+
+    /** مدة حركة الصفحة بالثواني: كل الفريمات مرة واحدة (٩ في الثانية). */
+    fun duration(n: Int) = sheet(n.coerceIn(0, 3)).width / S / 9f
+
+    companion object { const val TRANSITION = 1200L }
 }
 
 /** خلفية كل صفحة حسب لونها: تلج، ورد وقت الغروب، صبح، ليل، ورق أخضر. */
