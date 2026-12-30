@@ -243,10 +243,10 @@ class IntroView(context: Context) : View(context) {
         c.drawBitmap(backs[i], null, screen, image)
 
         // الرسمة من تحت زرار "تخطي" بمسافة مريحة لحد قبل BY HIM بشوية
-        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 68
-        val artEnd = max(brandY - 24, artTop)
+        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 50
+        val artEnd = max(brandY - 18, artTop)
         // الشكل مربع ومتوسّط المساحة من غير مطّ
-        val artW = w - 32
+        val artW = w - 20
         val artH = artEnd - artTop
         artBottom = artEnd
         art.draw(c, current, pages[min(current, pages.size - 1)].color, time, step, w / 2,
