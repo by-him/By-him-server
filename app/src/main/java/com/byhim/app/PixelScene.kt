@@ -97,11 +97,18 @@ class PixelScene(private val res: Resources) {
         // الشط: JIN ماشي، الموجة تجيب إزازة، ولما ترجع تكشف النسخة مكتوبة على الرمل
         fun beach(alpha: Float) {
             val bmp = dawn.getOrPut(R.drawable.beach) { BitmapFactory.decodeResource(res, R.drawable.beach, BitmapFactory.Options().apply { inScaled = false }) }
-            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 24 / 1000).toInt() else 119
-            val fr = if (raw < 120) raw.coerceAtLeast(0) else 96 + (raw - 120) * 9 / 24 % 24
+            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 9 / 1000).toInt() else 119
+            // مشي، الموجة وهي بتكشف الكتابة، وبعدين بيقرّب يبص
+            val r = raw.coerceAtLeast(0)
+            val fr = when {
+                r < 18 -> 16 + r
+                r < 36 -> 46 + (r - 18)
+                r < 54 -> 78 + (r - 36)
+                else -> 96 + (r - 54) % 24
+            }
             bgPaint.alpha = (alpha * 255).toInt()
             canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
-            if (raw >= 48) sandText(canvas, fr, px, alpha)
+            if (fr >= 48) sandText(canvas, fr, px, alpha)
             val jx = when {
                 fr < 34 -> -44f + (fr.coerceAtLeast(0) / 33f * 56).roundToInt()
                 fr < 72 -> 12f
@@ -136,7 +143,7 @@ class PixelScene(private val res: Resources) {
 
     init {
         kotlin.concurrent.thread(isDaemon = true) {
-            for (n in 0..3) story(n)
+            for (n in 0..3) sheet(n)
             for (id in intArrayOf(R.drawable.meadow_sky, R.drawable.meadow_clouds, R.drawable.meadow_tree, R.drawable.school,
                 R.drawable.petals, R.drawable.lake_night_sky, R.drawable.lake_day_sky, R.drawable.lake_night_land,
                 R.drawable.lake_day_land, R.drawable.beach, R.drawable.coming, R.drawable.guy_lamp)) art(id).prepareToDraw()
@@ -256,6 +263,32 @@ class PixelScene(private val res: Resources) {
         }
     }
     private var lastEyeX = 0f
+    private var speech: String? = null
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = res.getFont(R.font.readex); fontVariationSettings = "'wght' 700"; textAlign = Paint.Align.CENTER
+    }
+
+    /** فقاعة بحواف بيكسل فوق دماغ الشخصية. */
+    private fun bubble(canvas: Canvas, text: String, alpha: Float) {
+        val q = cell / 2
+        words.textSize = cell * 4.4f
+        val half = words.measureText(text) / 2 + q * 5
+        val head = left + 16 * cell
+        val mid = max(half + 8, head)
+        val bottom = top + 20 * cell; val high = words.textSize + q * 7
+        fun box(l: Float, t: Float, r: Float, b: Float, color: Int) {
+            paint.color = color; paint.alpha = (alpha * 255).toInt(); canvas.drawRect(l, t, r, b, paint)
+        }
+        val ink = 0xFF1C0E30.toInt(); val white = 0xFFFFFFFF.toInt()
+        box(mid - half + q, bottom - high - q, mid + half - q, bottom + q, ink)
+        box(mid - half - q, bottom - high + q, mid + half + q, bottom - q, ink)
+        box(mid - half + q, bottom - high, mid + half - q, bottom, white)
+        box(mid - half, bottom - high + q, mid + half, bottom - q, white)
+        box(head - q * 3, bottom, head + q * 3, bottom + q * 2, ink); box(head - q * 2, bottom, head + q * 2, bottom + q, white)
+        box(head - q, bottom + q * 2, head + q, bottom + q * 3, ink); box(head - q, bottom + q, head + q, bottom + q * 2, white)
+        words.color = ink; words.alpha = (alpha * 255).toInt()
+        canvas.drawText(text, mid, bottom - high / 2 + words.textSize * .34f, words)
+    }
 
     /** عيون مفتوحة رايحة ناحية الصباع. اللي قاعد بضهره بيلف وشه. */
     private fun lookAtFinger(n: Int) {
@@ -425,28 +458,14 @@ class PixelScene(private val res: Resources) {
     }
 
     /** المكتبة: القصة بتتعرض مرة واحدة لقدّام، وبعدها لوب القراءة. */
-    private val stories = java.util.concurrent.ConcurrentHashMap<Int, IntArray>()
-
-    /** القصة كلها من غير الوقفات الطويلة: كل حركة موجودة، والفريم المتكرر بياخد ٣ خانات بالكتير. */
-    private fun story(n: Int): IntArray = stories.getOrPut(n) {
-        val src = sheet(n); val count = src.width / S
-        var before = IntArray(S * S); var now = IntArray(S * S)
-        val out = ArrayList<Int>(count); var same = 0
-        for (f in 0 until count) {
-            src.getPixels(now, 0, S, f * S, 0, S, S)
-            same = if (f > 0 && now.contentEquals(before)) same + 1 else 0
-            if (same < 3) out.add(f)
-            val swap = before; before = now; now = swap
-        }
-        out.toIntArray()
-    }
+    /** ٦ ثواني بالسرعة الأصلية: ٣ مشاهد كل واحد ثانيتين، والباقي بنسبقه. */
+    private val shots = arrayOf(intArrayOf(0, 42, 102), intArrayOf(0, 54, 144), intArrayOf(0, 120, 162), intArrayOf(0, 90, 210))
 
     private fun libraryFrame(n: Int, seconds: Float, count: Int): Int {
-        val t = max(0f, seconds)
-        val steps = story(n)
-        if (t < 5f) return steps[(t / 5f * steps.size).toInt().coerceAtMost(steps.size - 1)]
+        val f = (max(0f, seconds) * 9f).toInt()
+        if (f < 54) return (shots[n][f / 18] + f % 18).coerceAtMost(count - 1)
         val loop = 18
-        return count - loop + ((t - 5f) * 9f).toInt() % loop
+        return count - loop + (f - 54) % loop
     }
 
     private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -606,6 +625,11 @@ class PixelScene(private val res: Resources) {
         if (slapping) slap(time, finger)
         else sheet(n).getPixels(grid, 0, S, (if (looking) 0 else frame) * S, 0, S, S)
         if (looking && n != 2) lookAtFinger(n)
+        speech = null
+        if (n == 2 && !slapping && !looking && frame < 100) {
+            for (y in 0 until 21) for (x in 0 until 33) grid[y * S + x] = 0
+            speech = if (frame < 50) "مش فاهم المسألة دي!" else "اشرحهالي يا جين"
+        }
         reflect(n, px, snap(cx - 90 * px))
         }
         if (changing) {
@@ -639,10 +663,11 @@ class PixelScene(private val res: Resources) {
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
+        speech?.let { bubble(canvas, it, real) }
     }
 
     /** كل صفحة ليها نفس المدة. */
-    fun duration() = 5f
+    fun duration() = 6f
 
     companion object { const val TRANSITION = 700L }
 }
