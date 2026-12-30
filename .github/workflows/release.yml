@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       details:
-        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، بناء، باك إند، فرونت إند، إصلاح. للون: التاج#fff)"
+        description: "الكروت: تاج;#لون;عنوان;وصف;صورة | ... (اللون اختياري. التاج: جديد، بناء، باك إند، فرونت إند، إصلاح)"
         required: false
         type: string
       min_version:
