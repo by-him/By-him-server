@@ -35,7 +35,7 @@ class IntroView(context: Context) : View(context) {
     }
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = PixelScene(resources)
+    private val art = PixelScene(resources).also { it.onBuzz = { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }
     private val image = Paint()
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
