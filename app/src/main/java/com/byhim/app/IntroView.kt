@@ -35,7 +35,7 @@ class IntroView(context: Context) : View(context) {
     }
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = IntroDots()
+    private val art = PixelScene()
     private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
@@ -513,7 +513,7 @@ class IntroView(context: Context) : View(context) {
                 else if (tap && downY > controls) {
                     buzz()
                     if (i < pages.size - 1) go(i + 1) else check()
-                } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
+                } else if (tap && downY >= artBottom && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }
         return true
