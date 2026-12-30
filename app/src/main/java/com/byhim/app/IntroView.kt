@@ -53,13 +53,14 @@ class IntroView(context: Context) : View(context) {
     private fun themeColor(n: Int) = if (n >= pages.size) 0xFF8A62C4.toInt() else pages[n].color
     private var born = 0L; private var changed = 0L; private var last = 0L
     private var progress = 0f
-    private val open = FloatArray(pages.size).also { it[0] = 1f }
     private var downX = 0f; private var downY = 0f; private var downAt = 0L
     private var held = false
     private var buzzAt = 0L
     private var touched = 0L
     private var prev = 0
-    private var lineEnd = 0f
+    private var cardDx = 0f; private var railHeld = false; private var onCard = false
+    private var cardTop = 0f; private var cardBottom = 0f
+    private var thumb = 0f; private var thumbSpeed = 0f
     private var finger: PointF? = null
     private var travel = 0f; private var moveX = 0f; private var moveY = 0f
     private var artBottom = 0f
@@ -178,14 +179,13 @@ class IntroView(context: Context) : View(context) {
 
     private fun buildLayouts() {
         layouts = (0..pages.size).map { n ->
-            val color = themeColor(n)
             val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
                 else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 14.5f
-                shader = LinearGradient(w - 42, 0f, 24f, 0f, Color.WHITE, mix(color, .6f), Shader.TileMode.CLAMP)
+                this.color = 0xFFCCCCCC.toInt()
             }
-            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 66).toInt().coerceAtLeast(1))
+            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, (w - 130).toInt().coerceAtLeast(1))
                 .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.4f).build()
         }
     }
@@ -241,17 +241,20 @@ class IntroView(context: Context) : View(context) {
         c.drawColor(Color.BLACK)
         c.save(); c.scale(d, d)
 
-        val barY = h - bottom - 54
-        // من تحت لفوق: الزرار، الكروت، الوصف، العنوان. والرسمة تاخد الباقي كله
+        val barY = h - bottom - 40
+        val size = (w * .082f).coerceIn(24f, 30f)
         val list = rows(current)
         val cardsH = if (list == null) 0f else list.size * 48f - 8
         val descH = if (showsNotes(current)) 0f else layouts[current].second.height + 14f
-        val extra = cardsH + descH
+        val extra = max(cardsH + descH, 80f)
         lift = if (lift == 0f) extra else lift + (extra - lift) * (1 - .8f.pow(step))
-        val descTop = barY - 50 - lift
-        val titleY = descTop - 24
-        val brandY = titleY - 54
-        val right = w - 42
+        cardBottom = barY - 38
+        val descTop = cardBottom - 12 - lift
+        val titleY = descTop - 18
+        val titleTop = titleY - size * 1.4f
+        val brandY = titleTop - size - 12
+        cardTop = brandY - 34
+        val right = w - 28
 
         // الخلفية: تنور بعد ما الاسم يقرب يوصل
         val light = smooth((age - 1.25f) / 1.3f)
@@ -262,7 +265,7 @@ class IntroView(context: Context) : View(context) {
 
         // الرسمة من تحت زرار "تخطي" بمسافة مريحة لحد قبل BY HIM بشوية
         val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 68
-        val artEnd = max(brandY - 36, artTop + 1)
+        val artEnd = max(cardTop - 8, artTop + 1)
         // الشكل مربع ومتوسّط المساحة من غير مطّ
         val artW = w - 24
         val artH = artEnd - artTop
@@ -288,17 +291,14 @@ class IntroView(context: Context) : View(context) {
         paint.shader = null
 
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
-        val size = (w * .086f).coerceIn(26f, 34f) - 1f
-        fun bar(top: Float, end: Float, a: Float) {
-            if (end - top < 1f || a <= 0f) return
-            val tint = themeColor(current)
-            paint.shader = null; paint.color = alpha(tint, a * .25f)
-            c.drawRoundRect(w - 29.5f, top, w - 21.5f, end, 4f, 4f, paint)
-            paint.color = Color.BLACK
-            paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(tint, a * .4f), alpha(Color.WHITE, a), alpha(tint, a * .4f)), null, Shader.TileMode.CLAMP)
-            c.drawRoundRect(w - 27, top, w - 24, end, 1.5f, 1.5f, paint)
-            paint.shader = null
-        }
+        glow(c, w * .85f, h * .72f, w * .7f, pages[i].color, light)
+        glow(c, w * .1f, h * .95f, w * .65f, pages[i].color, light)
+        val enter = ease((age - 1.5f) / .7f)
+        if (!railHeld && !held) cardDx += (0f - cardDx) * (1 - .7f.pow(step))
+        c.save(); c.translate(cardDx, 0f)
+        pane(c, 86f, cardTop, w - 12, cardBottom, 28f, enter)
+        c.restore()
+        rail(c, step, enter)
 
         // BY HIM: يبدأ في النص وبعدين يروح على محاذاة العنوان
         semi.textSize = 40f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
@@ -307,7 +307,7 @@ class IntroView(context: Context) : View(context) {
         val widths = letters ?: FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }.also { letters = it }
         val total = widths.sum() - gap
         val move = smooth((age - .85f) / .8f)
-        val small = .35f
+        val small = .6f
         val scale = 1 + (small - 1) * move
         val from = w / 2 - total * scale / 2
         c.save()
@@ -331,33 +331,20 @@ class IntroView(context: Context) : View(context) {
             cursor += widths[k]
         }
         c.restore()
-        // الخط الصغير: يتمسح وبعدين يترسم من تاني
-        val erase = if (changed == 0L) 0f else smooth(since / .25f)
-        if (changed != 0L && since < .3f) bar(brandY - 11 + 12 * erase, brandY + 1, move)
-        else {
-            val draw = if (changed == 0L) 1f else smooth((since - .3f) / .4f)
-            bar(brandY - 11, brandY - 11 + 12 * draw, move)
-        }
-
-        // الخط الجانبي: من أول العنوان لآخر سطر في الوصف
-        val desc = layouts[current].second
-        val target = descTop + lift
-        lineEnd = if (lineEnd == 0f) target else lineEnd + (target - lineEnd) * (1 - .8f.pow(step))
-        val line = ease((age - 1.55f) / .6f)
-        val lineTop = titleY - size * .9f
-        bar(lineTop, lineTop + (lineEnd - lineTop) * line, line)
-
-        // النص القديم يخرج، وبعده الجديد يدخل كلمة كلمة
+        // النص بيتحرك جوه الكارت: يدخل من الشمال للتالي ومن اليمين للسابق
         val dir = if (current >= prev) 1f else -1f
-        if (changed != 0L && since < .4f) {
-            title(c, prev, titleY, right, size, since, -dir, true)
-            body(c, prev, descTop, since, -dir, true)
+        c.save(); c.translate(cardDx, 0f); c.clipRect(86f, cardTop, w - 12, cardBottom)
+        if (changed != 0L && since < .2f) {
+            title(c, prev, titleTop, titleY, right, size, since, true)
+            body(c, prev, descTop, since, true)
         }
-        val entry = since - if (changed == 0L) .08f else .2f
-        title(c, current, titleY, right, size, entry, dir, false)
-        body(c, current, descTop, entry - .14f, dir, false)
+        val entry = since - if (changed == 0L) .08f else .15f
+        c.save(); c.translate(-dir * 28 * (1 - ease(entry / .35f)), 0f)
+        title(c, current, titleTop, titleY, right, size, entry, false)
+        body(c, current, descTop, entry - .08f, false)
+        c.restore(); c.restore()
 
-        if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
+        if (!done) controls(c, time, age, barY) else doneButton(c, time, barY)
         c.restore()
         val reading = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
         val ready = if (changed == 0L) age > 1.35f else time - changed > PixelScene.TRANSITION
@@ -369,41 +356,25 @@ class IntroView(context: Context) : View(context) {
         if (isShown && hasWindowFocus()) postInvalidateOnAnimation()
     }
 
-    private fun title(c: Canvas, n: Int, y: Float, right: Float, size: Float, since: Float, dir: Float, leaving: Boolean) {
-        val color = themeColor(n)
-        val soft = mix(color, .18f)
-        var x = right
-        var k = 0
-        fun part(text: String, p: TextPaint, start: Int, end: Int) {
-            p.textSize = size; p.textAlign = Paint.Align.RIGHT
-            p.shader = LinearGradient(x, 0f, x - p.measureText(text), 0f, start, end, Shader.TileMode.CLAMP)
-            for (piece in text.split(' ')) {
-                val t = if (leaving) smooth((since - k * .025f) / .22f) else ease((since - k * .07f) / .55f)
-                val shift = if (leaving) t else 1 - t
-                p.alpha = ((if (leaving) 1 - t else t) * 255).toInt()
-                c.drawText(piece, x, y + dir * shift * size * 1.1f, p)
-                x -= p.measureText(piece) + p.measureText(" ")
-                k++
-            }
-        }
-        c.save(); c.clipRect(0f, y - size * 1.25f, w, y + size * .65f)
-        part(titleA(n), regular, Color.WHITE, soft)
-        part(titleB(n), bold, soft, mix(color, .75f))
-        c.restore()
+    private fun title(c: Canvas, n: Int, yA: Float, yB: Float, right: Float, size: Float, since: Float, leaving: Boolean) {
+        val t = if (leaving) 1 - smooth(since / .2f) else ease(since / .35f)
+        bold.shader = null; bold.textSize = size; bold.textAlign = Paint.Align.RIGHT
+        bold.color = alpha(Color.WHITE, t)
+        c.drawText(titleA(n), right, yA, bold)
+        c.drawText(titleB(n), right, yB, bold)
     }
 
-    private fun body(c: Canvas, n: Int, top: Float, since: Float, dir: Float, leaving: Boolean) {
+    private fun body(c: Canvas, n: Int, top: Float, since: Float, leaving: Boolean) {
         if (showsNotes(n) && now - born < 2200) return // not over the black splash
         val (tp, layout) = layouts[n]
         val show = !showsNotes(n)
-        rows(n)?.let { cards(c, it, pages[min(n, pages.size - 1)].color, if (show) top + layout.height + 14 else top, since, dir, leaving) }
+        rows(n)?.let { cards(c, it, pages[min(n, pages.size - 1)].color, if (show) top + layout.height + 14 else top, since, 0f, leaving) }
         if (!show) return
         for (k in 0 until layout.lineCount) {
             val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
-            val shift = if (leaving) t else 1 - t
-            tp.alpha = ((if (leaving) 1 - t else t) * 225).toInt()
-            c.save(); c.translate(24f, top + dir * shift * 14)
-            c.clipRect(0f, layout.getLineTop(k).toFloat(), w - 66, layout.getLineBottom(k).toFloat())
+            tp.alpha = ((if (leaving) 1 - t else t) * 255).toInt()
+            c.save(); c.translate(102f, top)
+            c.clipRect(0f, layout.getLineTop(k).toFloat(), w - 130, layout.getLineBottom(k).toFloat())
             layout.draw(c); c.restore()
         }
     }
@@ -413,20 +384,20 @@ class IntroView(context: Context) : View(context) {
             val t = if (leaving) smooth(since / .2f) else ease((since - k * .09f) / .55f)
             val a = if (leaving) 1 - t else t
             val y = top + dir * (if (leaving) t else 1 - t) * 18 + k * 48
-            val right = w - 42
+            val right = w - 28
             paint.shader = null; paint.color = alpha(Color.WHITE, .09f * a)
-            c.drawRoundRect(24f, y, right, y + 40, 20f, 20f, paint)
+            c.drawRoundRect(102f, y, right, y + 40, 20f, 20f, paint)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f; paint.color = alpha(color, .45f * a)
-            c.drawRoundRect(24f, y, right, y + 40, 20f, 20f, paint); paint.style = Paint.Style.FILL
+            c.drawRoundRect(102f, y, right, y + 40, 20f, 20f, paint); paint.style = Paint.Style.FILL
             semi.shader = null; semi.textSize = 11.5f; semi.textAlign = Paint.Align.CENTER
             val tagW = semi.measureText(tag) + 20
             paint.color = alpha(color, .35f * a)
-            c.drawRoundRect(32f, y + 8, 32 + tagW, y + 32, 12f, 12f, paint)
+            c.drawRoundRect(110f, y + 8, 110 + tagW, y + 32, 12f, 12f, paint)
             semi.color = alpha(Color.WHITE, a)
-            c.drawText(tag, 32 + tagW / 2, y + 24, semi)
+            c.drawText(tag, 110 + tagW / 2, y + 24, semi)
             regular.shader = null; regular.textSize = 13.5f; regular.textAlign = Paint.Align.RIGHT
             regular.color = alpha(Color.WHITE, a)
-            val fit = android.text.TextUtils.ellipsize(title, regular, right - 56 - tagW, android.text.TextUtils.TruncateAt.END)
+            val fit = android.text.TextUtils.ellipsize(title, regular, max(1f, right - 134 - tagW), android.text.TextUtils.TruncateAt.END)
             c.drawText(fit.toString(), right - 14, y + 25, regular)
         }
     }
@@ -439,52 +410,77 @@ class IntroView(context: Context) : View(context) {
         c.drawText(label, left + 36, y + 5, semi)
     }
 
-    private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float) {
-        val enter = ease((age - 1.9f) / .7f)
-        val color = pages[i].color
-        val blend = 1 - .8f.pow(step)
-        for (k in open.indices) open[k] += ((if (k == i) 1f else 0f) - open[k]) * blend
-        val pill = w - 48 - (pages.size - 1) * 17f
-        val y = barY + (1 - enter) * 24
-        val press = if (held && downY > barY - 36 && downY < barY + 36) .975f else 1f
-        c.save(); c.scale(press, press, w / 2, y)
-        var edge = w - 24
+    private fun pane(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, a: Float) {
+        paint.style = Paint.Style.FILL; paint.color = Color.BLACK; paint.alpha = (a * 255).toInt()
+        paint.shader = LinearGradient(l, t, r, b, 0x2EFFFFFF, 0x0DFFFFFF, Shader.TileMode.CLAMP)
+        c.drawRoundRect(l, t, r, b, radius, radius, paint)
+        paint.shader = null; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
+        paint.color = alpha(Color.WHITE, .24f * a)
+        c.drawRoundRect(l, t, r, b, radius, radius, paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun glow(c: Canvas, x: Float, y: Float, r: Float, color: Int, a: Float) {
+        paint.style = Paint.Style.FILL; paint.color = Color.BLACK
+        paint.shader = RadialGradient(x, y, r, alpha(color, .75f * a), alpha(color, 0f), Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, paint)
+        paint.shader = null
+    }
+
+    /** العمود الجانبي: أرقام الصفحات ودايرة بيضا بتتزحلق على الحالية. */
+    private fun rail(c: Canvas, step: Float, a: Float) {
+        pane(c, 12f, cardTop, 76f, cardBottom, 32f, a)
+        val cell = (cardBottom - cardTop - 12) / pages.size
+        val target = cardTop + 6 + cell * (i + .5f)
+        if (thumb == 0f || changed == 0L) thumb = target
+        thumbSpeed = (thumbSpeed + (target - thumb) * .14f * step) * .68f.pow(step)
+        thumb += thumbSpeed * step
+        val radius = min(24f, cell / 2)
+        paint.shader = null; paint.color = alpha(Color.WHITE, a)
+        paint.setShadowLayer(14f, 0f, 0f, alpha(pages[i].color, a))
+        c.drawCircle(44f, thumb, radius, paint)
+        paint.clearShadowLayer()
+        semi.shader = null; semi.textAlign = Paint.Align.CENTER
         for (k in pages.indices) {
-            val o = open[k].coerceIn(0f, 1f)
-            val pw = 7 + (pill - 7) * o; val ph = 7 + 45 * o
-            val r = button.apply { set(edge - pw, y - ph / 2, edge, y + ph / 2) }
-            paint.shader = null
-            paint.color = alpha(Color.WHITE, enter * (if (k == i) .08f else .25f))
-            c.drawRoundRect(r, ph / 2, ph / 2, paint)
-            if (k == i) {
-                c.save(); c.clipRect(r.right - r.width() * (if (i == pages.size - 1) checkFill() else progress), r.top, r.right, r.bottom)
-                paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
-                semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
-                semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
-                if (i == pages.size - 1) c.drawText(checkLabel, r.centerX(), y + 5, semi)
-                else {
-                    val tx = r.centerX() + 10
-                    c.drawText("التالي", tx, y + 5, semi)
-                    val ax = tx - semi.measureText("التالي") / 2 - 20
-                    paint.color = semi.color; paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 1.8f; paint.strokeCap = Paint.Cap.ROUND
-                    c.drawLine(ax, y, ax + 12, y, paint)
-                    c.drawLine(ax, y, ax + 5, y - 5, paint)
-                    c.drawLine(ax, y, ax + 5, y + 5, paint)
-                    paint.style = Paint.Style.FILL
-                }
-                ripple(c, r, time)
-            }
-            edge -= pw + 10
+            semi.textSize = if (k == i) 22f else 17f
+            semi.color = if (k == i) alpha(Color.BLACK, a) else alpha(Color.WHITE, .55f * a)
+            c.drawText("${k + 1}", 44f, cardTop + 6 + cell * (k + .5f) + semi.textSize * .36f, semi)
         }
-        c.restore()
-        if (i < pages.size - 1) glass(c, ease((age - 2.05f) / .7f))
+    }
+
+    private fun controls(c: Canvas, time: Long, age: Float, barY: Float) {
+        val enter = ease((age - 1.9f) / .7f)
+        val y = barY + (1 - enter) * 24
+        // رجوع (يمين)
+        val a = enter * if (i == 0) .3f else 1f
+        pane(c, w - 68, y - 28, w - 12, y + 28, 28f, a)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.2f; paint.strokeCap = Paint.Cap.ROUND
+        paint.color = alpha(Color.WHITE, a)
+        c.drawLine(w - 42, y - 7, w - 35, y, paint)
+        c.drawLine(w - 35, y, w - 42, y + 7, paint)
+        paint.style = Paint.Style.FILL
+        // التالي: أبيض وبيتملي بلون الصفحة من اليمين
+        val r = button.apply { set(12f, y - 28, w - 76, y + 28) }
+        paint.color = alpha(Color.WHITE, enter); c.drawRoundRect(r, 28f, 28f, paint)
+        val last = i == pages.size - 1
+        c.save(); c.clipRect(r.right - r.width() * (if (last) checkFill() else progress), r.top, r.right, r.bottom)
+        paint.color = alpha(pages[i].color, .4f * enter); c.drawRoundRect(r, 28f, 28f, paint); c.restore()
+        bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 16f
+        bold.color = alpha(Color.BLACK, enter)
+        c.drawText(if (last) checkLabel else "التالي", r.centerX(), if (last) y + 6 else y - 1, bold)
+        if (!last) {
+            regular.shader = null; regular.textAlign = Paint.Align.CENTER; regular.textSize = 11f
+            regular.color = alpha(Color.BLACK, .65f * enter)
+            c.drawText("${pages[i + 1].a} ${pages[i + 1].b}", r.centerX(), y + 17, regular)
+        }
+        ripple(c, r, time)
+        glass(c, ease((age - 2.05f) / .7f).takeIf { !last } ?: 0f)
     }
 
     /** صفحة "في البناء": من غير الزرار ده الطالب بيقف قدام شاشة مفيهاش أي حاجة يعملها. */
     private fun doneButton(c: Canvas, time: Long, barY: Float) {
         val a = ease((time - changed) / 700f)
-        val r = button.apply { set(24f, barY - 26, w - 24, barY + 26) }
+        val r = button.apply { set(12f, barY - 28, w - 12, barY + 28) }
         paint.shader = null; paint.color = alpha(themeColor(pages.size), .4f * a)
         c.drawRoundRect(r, 26f, 26f, paint)
         c.save(); c.clipRect(r.right - r.width() * (if (checking) checkFill() else 1f), r.top, r.right, r.bottom)
@@ -526,22 +522,37 @@ class IntroView(context: Context) : View(context) {
     /** بيحترم إعداد الاهتزاز في الموبايل. */
     private fun buzz() { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
 
+    private fun pick(y: Float) {
+        val n = ((y - cardTop) / (cardBottom - cardTop) * pages.size).toInt().coerceIn(0, pages.size - 1)
+        if (n != i) { buzz(); go(n) }
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (born == 0L || now - born < 1700) return true
         touched = now; invalidate()
         val x = e.x / d; val y = e.y / d
-        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 92
+        val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 70
         when (e.action) {
-            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; travel = 0f; moveX = x; moveY = y; held = true; if (y < artBottom && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime } }
-            MotionEvent.ACTION_MOVE -> if (finger != null) {
+            MotionEvent.ACTION_DOWN -> {
+                ripX = x; ripY = y; if (y > controls) ripAt = SystemClock.uptimeMillis()
+                downX = x; downY = y; travel = 0f; moveX = x; moveY = y; held = true
+                val inPanes = y > cardTop && y < cardBottom
+                railHeld = !done && inPanes && x < 76
+                onCard = !done && inPanes && x >= 86
+                if (railHeld) pick(y)
+                if (y < cardTop && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime }
+            }
+            MotionEvent.ACTION_MOVE -> if (railHeld) pick(y) else if (onCard) cardDx = ((x - downX) / 2).coerceIn(-40f, 40f)
+            else if (finger != null) {
                 travel += hypot(x - moveX, y - moveY); moveX = x; moveY = y
                 finger = PointF(x, y)
                 // اهتزاز خفيف متكرر طول ما الصباع بيزق البيكسلات
                 if (e.eventTime - buzzAt > 70) { buzzAt = e.eventTime; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
             }
-            MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
+            MotionEvent.ACTION_CANCEL -> { held = false; finger = null; railHeld = false; onCard = false }
             MotionEvent.ACTION_UP -> {
-                held = false; finger = null
+                held = false; finger = null; onCard = false
+                if (railHeld) { railHeld = false; return true }
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
                 if (done) {
@@ -552,8 +563,8 @@ class IntroView(context: Context) : View(context) {
                 else if (abs(dx) > 40 && abs(dx) > abs(dy) && travel < abs(dx) * 1.6f) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
-                    if (i < pages.size - 1) go(i + 1) else check()
-                } else if (tap && downY >= artBottom && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
+                    if (x > w - 72) go(i - 1) else if (i < pages.size - 1) go(i + 1) else check()
+                }
             }
         }
         return true
