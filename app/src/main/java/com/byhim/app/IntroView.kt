@@ -41,6 +41,12 @@ class IntroView(context: Context) : View(context) {
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
     private var w = 0f; private var h = 0f; private var bottom = 0f
     private val screen = RectF()
+    // عناصر بتتعمل مرة وتتستخدم تاني بدل ما تتعمل في كل فريم
+    private val button = RectF()
+    private val topFade = LinearGradient(0f, 0f, 0f, 96f, 0xA0000000.toInt(), 0, Shader.TileMode.CLAMP)
+    private var tintFade: LinearGradient? = null
+    private var tintFadeTop = 0f
+    private var letters: FloatArray? = null
 
     private var i = 0; private var old = 0; private var done = false
     // لون صفحة "قريبًا" من ليلها
@@ -268,12 +274,16 @@ class IntroView(context: Context) : View(context) {
         // فيد أسود: الرسمة فوق، والكلام كله على أسود
         val tintTop = art.floorY - 8
         paint.style = Paint.Style.FILL; paint.color = Color.BLACK
-        paint.shader = LinearGradient(0f, tintTop, 0f, tintTop + 56, intArrayOf(0, 0xD0000000.toInt(), Color.BLACK),
-            floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+        if (tintFade == null || tintFadeTop != tintTop) {
+            tintFadeTop = tintTop
+            tintFade = LinearGradient(0f, tintTop, 0f, tintTop + 56, intArrayOf(0, 0xD0000000.toInt(), Color.BLACK),
+                floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+        }
+        paint.shader = tintFade
         paint.alpha = (light * 255).toInt()
         c.drawRect(0f, tintTop, w, h, paint)
         // وفيد خفيف فوق علشان الساعة وزرار تخطي يبانوا
-        paint.shader = LinearGradient(0f, 0f, 0f, 96f, 0xA0000000.toInt(), 0, Shader.TileMode.CLAMP)
+        paint.shader = topFade
         c.drawRect(0f, 0f, w, 96f, paint)
         paint.shader = null
 
@@ -294,7 +304,7 @@ class IntroView(context: Context) : View(context) {
         semi.textSize = 40f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
         val word = "BY HIM"
         val gap = 40 * .24f
-        val widths = FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }
+        val widths = letters ?: FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }.also { letters = it }
         val total = widths.sum() - gap
         val move = smooth((age - .85f) / .8f)
         val small = .35f
@@ -442,7 +452,7 @@ class IntroView(context: Context) : View(context) {
         for (k in pages.indices) {
             val o = open[k].coerceIn(0f, 1f)
             val pw = 7 + (pill - 7) * o; val ph = 7 + 45 * o
-            val r = RectF(edge - pw, y - ph / 2, edge, y + ph / 2)
+            val r = button.apply { set(edge - pw, y - ph / 2, edge, y + ph / 2) }
             paint.shader = null
             paint.color = alpha(Color.WHITE, enter * (if (k == i) .08f else .25f))
             c.drawRoundRect(r, ph / 2, ph / 2, paint)
@@ -474,7 +484,7 @@ class IntroView(context: Context) : View(context) {
     /** صفحة "في البناء": من غير الزرار ده الطالب بيقف قدام شاشة مفيهاش أي حاجة يعملها. */
     private fun doneButton(c: Canvas, time: Long, barY: Float) {
         val a = ease((time - changed) / 700f)
-        val r = RectF(24f, barY - 26, w - 24, barY + 26)
+        val r = button.apply { set(24f, barY - 26, w - 24, barY + 26) }
         paint.shader = null; paint.color = alpha(themeColor(pages.size), .4f * a)
         c.drawRoundRect(r, 26f, 26f, paint)
         c.save(); c.clipRect(r.right - r.width() * (if (checking) checkFill() else 1f), r.top, r.right, r.bottom)

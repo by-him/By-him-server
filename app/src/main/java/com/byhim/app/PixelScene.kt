@@ -21,7 +21,7 @@ class PixelScene(private val res: Resources) {
     private val dst = RectF(); private val bgPaint = Paint().apply { isFilterBitmap = false }
     private var jumpAt = -10000L
     private val skies = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>(); private var starAt = -10000L
-    private var clouds: Bitmap? = null
+    @Volatile private var clouds: Bitmap? = null
     private val dawn = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>()
 
     /** مشهد لكل صفحة، واللمسة ليها رد فعل حوالين الشخصية. */
@@ -139,7 +139,11 @@ class PixelScene(private val res: Resources) {
             for (n in 0..3) sheet(n)
             for (id in intArrayOf(R.drawable.meadow_sky, R.drawable.meadow_clouds, R.drawable.meadow_tree, R.drawable.school,
                 R.drawable.petals, R.drawable.lake_night_sky, R.drawable.lake_day_sky, R.drawable.lake_night_land,
-                R.drawable.lake_day_land, R.drawable.beach, R.drawable.coming, R.drawable.guy_lamp)) art(id).prepareToDraw()
+                R.drawable.lake_day_land, R.drawable.beach, R.drawable.coming, R.drawable.guy_lamp, R.drawable.bubble, R.drawable.jin_lamp, R.drawable.jin_sun,
+                R.drawable.lake_moon, R.drawable.lake_sun, R.drawable.score_30, R.drawable.score_100)) art(id).prepareToDraw()
+            val raw = BitmapFactory.Options().apply { inScaled = false }
+            skies.getOrPut(0) { BitmapFactory.decodeResource(res, R.drawable.sky_0, raw) }.prepareToDraw()
+            if (clouds == null) clouds = BitmapFactory.decodeResource(res, R.drawable.clouds_0, raw)
         }
     }
 

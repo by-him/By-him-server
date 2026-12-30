@@ -108,6 +108,9 @@ jobs:
           if [[ "$VERSION_CODE" =~ ^([0-9]+)\.([0-9]{2})$ ]]; then
             VERSION_NAME="$VERSION_CODE"
             VERSION_CODE=$((10#${BASH_REMATCH[1]} * 10000 + 10#${BASH_REMATCH[2]} * 100))
+          elif [[ "$VERSION_CODE" =~ ^[0-9]+$ ]] && (( 10#$VERSION_CODE >= 10000 )); then
+            # A tag like v10500 is shown as 1.05
+            VERSION_NAME="$(printf '%d.%02d' $((10#$VERSION_CODE / 10000)) $((10#$VERSION_CODE % 10000 / 100)))"
           fi
 
           if [[ ! "$VERSION_CODE" =~ ^[0-9]+$ ]] || (( VERSION_CODE < 1 )); then
