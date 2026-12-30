@@ -1,304 +1,219 @@
 package com.byhim.app
 
-import android.graphics.*
 import kotlin.math.*
 
-/**
- * رسومات المقدمة الست بطابع واحد: أبيض ولمسة بلون الصفحة. [IntroDots] بيحوّلها نقط.
- * كل رسمة طويلة ومتوسّطة، وكل الحركة محسوبة جواه علشان مفيش حاجة تتقص.
- * الحركة رايح جاي (موجة cos) فبترجع بنعومة من غير أي قفزة.
- */
+/** مشاهد بيكسل آرت على شبكة 48×56. كوتلن صافي: كل بيكسل لون ARGB و0 يعني فاضي. */
 class IntroArt {
-    companion object {
-        const val LOOP = 6f
-        const val HIGH = 120f // مقاس الرسمة 100 عرض × 120 طول
-        private const val DEEP = 0xFF120A38.toInt()
-    }
+    companion object { const val W = 48; const val H = 56 }
 
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
-    private val tau = (2 * PI).toFloat()
+    val pixels = IntArray(W * H)
+    private val layer = IntArray(W * H)
+    private var dark = 0; private var deep = 0; private var mid = 0; private var light = 0; private var pale = 0
+    private val ink = 0xFF120B26.toInt(); private val white = -1
+    private val gold = 0xFFFFD23F.toInt(); private val amber = 0xFFE8920C.toInt()
+    private val skin = 0xFFFFC9A0.toInt(); private val hair = 0xFF4A2A22.toInt()
+    private val good = 0xFF35D07F.toInt(); private val bad = 0xFFFF4D5E.toInt()
 
-    /** بيرسم المشهد في مساحة 100×120، و[seconds] جوه لفة طولها [LOOP]. */
-    fun draw(c: Canvas, n: Int, color: Int, seconds: Float) {
-        val t = swing(seconds, LOOP)
-        val bob = swing(seconds, LOOP / 2) * 2f - 1f
-        sparkles(c, color, seconds)
-        when (n) {
-            0 -> folder(c, color, t, bob)
-            1 -> exam(c, color, t)
-            2 -> jin(c, color, seconds)
-            3 -> progress(c, color, t)
-            4 -> rocket(c, color, seconds, bob)
-            else -> layers(c, color, t)
-        }
-    }
-
-    /** من 0 لـ1 وبيرجع لـ0 بنعومة. */
-    private fun swing(seconds: Float, period: Float) = (1 - cos(seconds / period * tau)) / 2
-    private fun alpha(c: Int, a: Float) = (c and 0xFFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
     private fun mix(a: Int, b: Int, k: Float): Int {
-        fun part(shift: Int) = (((a shr shift and 255) * (1 - k) + (b shr shift and 255) * k).toInt()) shl shift
-        return (0xFF shl 24) or part(16) or part(8) or part(0)
+        fun p(s: Int) = (((a shr s and 255) * (1 - k) + (b shr s and 255) * k).toInt()) shl s
+        return (0xFF shl 24) or p(16) or p(8) or p(0)
     }
 
-    private fun solid(color: Int): Paint { p.shader = null; p.style = Paint.Style.FILL; p.color = color; return p }
-    private fun line(color: Int, width: Float): Paint {
-        solid(color); p.style = Paint.Style.STROKE; p.strokeWidth = width
-        p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-        return p
+    private fun dot(x: Int, y: Int, c: Int) { if (x in 0 until W && y in 0 until H) layer[y * W + x] = c }
+    private fun rect(x: Int, y: Int, w: Int, h: Int, c: Int) { for (j in y until y + h) for (i in x until x + w) dot(i, j, c) }
+    /** مستطيل أركانه مقصوصة بيكسل. */
+    private fun box(x: Int, y: Int, w: Int, h: Int, c: Int) { rect(x + 1, y, w - 2, h, c); rect(x, y + 1, w, h - 2, c) }
+    /** تدرّج رأسي بيكسلي (dithering) من [a] لـ[b]. */
+    private fun shade(x: Int, y: Int, w: Int, h: Int, a: Int, b: Int) {
+        for (j in 0 until h) for (i in 0 until w) {
+            val k = j.toFloat() / max(h - 1, 1) * 3
+            val level = min(3, k.toInt() + if (k % 1 > .5f && (i + j) % 2 == 0) 1 else 0)
+            dot(x + i, y + j, mix(a, b, level / 3f))
+        }
     }
-    private fun grad(x0: Float, y0: Float, x1: Float, y1: Float, a: Int, b: Int): Paint {
-        solid(-1); p.shader = LinearGradient(x0, y0, x1, y1, a, b, Shader.TileMode.CLAMP); return p
+    private fun disc(cx: Int, cy: Int, r: Int, c: Int) {
+        for (j in -r..r) for (i in -r..r) if (i * i + j * j <= r * r + r / 2) dot(cx + i, cy + j, c)
+    }
+    private fun line(x0: Int, y0: Int, x1: Int, y1: Int, c: Int, t: Int = 1) {
+        val n = max(max(abs(x1 - x0), abs(y1 - y0)), 1)
+        for (k in 0..n) rect(x0 + ((x1 - x0) * k / n.toFloat()).roundToInt(), y0 + ((y1 - y0) * k / n.toFloat()).roundToInt(), t, t, c)
+    }
+    /** كل عنصر بياخد إطار غامق حواليه علشان ميلزقش في اللي وراه. */
+    private fun part(outline: Boolean = true, draw: () -> Unit) {
+        layer.fill(0); draw()
+        for (y in 0 until H) for (x in 0 until W) {
+            val k = y * W + x
+            if (layer[k] != 0) pixels[k] = layer[k]
+            else if (outline && ((x > 0 && layer[k - 1] != 0) || (x < W - 1 && layer[k + 1] != 0) ||
+                    (y > 0 && layer[k - W] != 0) || (y < H - 1 && layer[k + W] != 0))) pixels[k] = ink
+        }
+    }
+    private fun star(x: Int, y: Int, on: Int, c: Int) = part(false) {
+        dot(x, y, c)
+        if (on > 0) { dot(x - 1, y, c); dot(x + 1, y, c); dot(x, y - 1, c); dot(x, y + 1, c) }
+        if (on > 1) { dot(x - 2, y, c); dot(x + 2, y, c); dot(x, y - 2, c); dot(x, y + 2, c) }
+    }
+    private fun check(x: Int, y: Int, c: Int) { line(x, y + 2, x + 2, y + 4, c); line(x + 2, y + 4, x + 6, y, c) }
+
+    /** [f] رقم الكادر (10 في الثانية). */
+    fun draw(n: Int, color: Int, f: Int) {
+        pixels.fill(0)
+        dark = mix(color, ink, .62f); deep = mix(color, ink, .3f); mid = color
+        light = mix(color, white, .45f); pale = mix(color, white, .82f)
+        val bob = (sin(f * .2f) * 1.6f).roundToInt()
+        val spots = intArrayOf(4, 6, 43, 4, 3, 40, 44, 34)
+        for (k in 0..3) star(spots[k * 2], spots[k * 2 + 1], intArrayOf(0, 1, 2, 1)[(f / 3 + k) % 4], if (k % 2 == 0) white else gold)
+        when (n) {
+            0 -> study(f, bob)
+            1 -> exam(f)
+            2 -> chat(f, bob)
+            3 -> climb(f)
+            4 -> rocket(f, bob)
+            else -> building(f)
+        }
     }
 
-    private fun box(c: Canvas, l: Float, t: Float, r: Float, b: Float, round: Float, paint: Paint) =
-        c.drawRoundRect(l, t, r, b, round, round, paint)
-
-    /** جسم أبيض بظل وحرف لامع: نفس الخامة في كل الرسومات. */
-    private fun panel(c: Canvas, color: Int, l: Float, t: Float, r: Float, b: Float, round: Float) {
-        box(c, l, t + 3f, r, b + 3f, round, solid(0x40000000))
-        box(c, l, t, r, b, round, grad(l, t, r, b, -1, mix(-1, color, .3f)))
-        box(c, l, t, r, b, round, line(alpha(-1, .9f), .7f))
+    // 0: كتب + لمبة + قبعة تخرج طايرة
+    private fun study(f: Int, bob: Int) {
+        fun book(x: Int, y: Int, w: Int, a: Int, b: Int) = part {
+            shade(x, y, w, 8, a, b); rect(x + w - 6, y + 2, 6, 4, white); rect(x + w - 6, y + 4, 6, 1, pale); rect(x + 4, y, 2, 8, gold)
+        }
+        part { rect(3, 52, 42, 3, deep) }
+        book(6, 43, 37, light, mid)
+        book(9, 34, 32, white, light)
+        book(7, 25, 33, mid, dark)
+        part { // قلم
+            val x = 43; shade(x, 27, 3, 14, gold, amber); rect(x, 24, 3, 3, bad); rect(x, 41, 3, 2, skin); dot(x + 1, 43, ink)
+        }
+        val y = 8 + bob
+        part { shade(15, y + 7, 18, 7, deep, dark); rect(17, y + 14, 14, 1, dark) }
+        part {
+            for (j in 0..5) rect(23 - j * 3, y + j, 2 + j * 6, 1, if (j < 3) light else mid)
+            for (j in 0..4) rect(11 + j * 3, y + 6 + j, 26 - j * 6, 1, deep)
+        }
+        part(false) {
+            val s = (sin(f * .3f) * 1.4f).roundToInt()
+            line(24, y + 5, 37, y + 8, gold); line(37, y + 8, 37 + s, y + 15, gold); rect(36 + s, y + 15, 3, 4, amber)
+        }
     }
 
-    private fun sparkle(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
-        path.reset()
-        path.moveTo(x, y - r); path.quadTo(x, y, x + r, y); path.quadTo(x, y, x, y + r)
-        path.quadTo(x, y, x - r, y); path.quadTo(x, y, x, y - r); path.close()
-        c.drawPath(path, solid(color))
-    }
-
-    private fun check(c: Canvas, x: Float, y: Float, k: Float, color: Int, width: Float) {
-        path.reset(); path.moveTo(x - 3f * k, y); path.lineTo(x - .8f * k, y + 2.3f * k); path.lineTo(x + 3.3f * k, y - 2.4f * k)
-        c.drawPath(path, line(color, width))
-    }
-
-    private fun sparkles(c: Canvas, color: Int, seconds: Float) {
-        val spots = floatArrayOf(6f, 9f, 94f, 13f, 6f, 114f, 94f, 112f)
+    // 1: ورقة امتحان، عدسة بتنزل على الغلطة فتتصلح
+    private fun exam(f: Int) {
+        val t = f % 60
+        val lens = 16 + min(t, 23)
+        val fixed = t > 30
+        part { shade(8, 5, 30, 48, white, pale); rect(33, 5, 5, 5, 0) }
+        part { rect(33, 6, 4, 4, light) }
+        part { box(16, 2, 14, 6, gold); rect(20, 3, 6, 2, amber) }
         for (k in 0..3) {
-            val on = swing(seconds + k * .75f, LOOP / 2)
-            sparkle(c, spots[k * 2], spots[k * 2 + 1], 3f + 2.5f * on, mix(color, -1, .3f + .6f * on))
-        }
-    }
-
-    // 0: ملف واحد طالع منه المحاضرة والامتحان والمستوى
-    private fun folder(c: Canvas, color: Int, t: Float, bob: Float) {
-        val dark = mix(color, DEEP, .45f)
-        box(c, 8f, 52f, 46f, 76f, 8f, solid(dark))
-        box(c, 8f, 62f, 92f, 108f, 9f, solid(dark))
-        fun card(x: Float, y: Float, turn: Float, icon: Int) {
-            c.save(); c.translate(x, y); c.rotate(turn)
-            panel(c, color, -16f, -33f, 16f, 40f, 7f)
-            box(c, -16f, -33f, 16f, 40f, 7f, line(mix(color, DEEP, .25f), 2.6f)) // يفصل الكروت عن بعض في النقط
-            c.translate(0f, -15f); c.scale(1.4f, 1.4f)
-            val ink = mix(color, DEEP, .15f)
-            when (icon) {
-                0 -> {
-                    c.drawCircle(0f, -2f, 8f, solid(ink))
-                    path.reset(); path.moveTo(-2.5f, -6f); path.lineTo(4.2f, -2f); path.lineTo(-2.5f, 2f); path.close()
-                    c.drawPath(path, solid(-1))
-                }
-                1 -> for (k in 0..2) {
-                    check(c, -5.5f, -8f + k * 6.5f, .8f, ink, 1.6f)
-                    box(c, -.5f, -9f + k * 6.5f, 8f, -6.8f + k * 6.5f, 1f, solid(alpha(ink, .45f)))
-                }
-                else -> for (k in 0..2) box(c, -8f + k * 6f, -1f - k * 4.5f, -3.5f + k * 6f, 7f, 1.5f, solid(ink))
+            val y = 13 + k * 10
+            val wrong = k == 2
+            part {
+                box(11, y, 7, 7, if (wrong && !fixed) bad else good)
+                if (wrong && !fixed) { line(13, y + 2, 15, y + 4, white); line(15, y + 2, 13, y + 4, white) }
+                else { line(12, y + 3, 13, y + 4, white); line(13, y + 4, 16, y + 1, white) }
             }
-            c.restore()
+            part(false) { rect(21, y + 1, 13, 2, mid); rect(21, y + 4, 9, 2, light) }
         }
-        val up = 5f * t
-        card(26f - 2f * t, 52f - up * .7f, -9f - 3f * t, 2)
-        card(74f + 2f * t, 52f - up * .7f, 9f + 3f * t, 1)
-        card(50f, 42f - up, bob * 1.5f, 0)
-        box(c, 4f, 72f, 96f, 118f, 11f, solid(0x50000000))
-        box(c, 4f, 68f, 96f, 115f, 11f, grad(4f, 68f, 96f, 115f, mix(color, -1, .45f), mix(color, DEEP, .15f)))
-        box(c, 4f, 68f, 96f, 115f, 11f, line(alpha(-1, .65f), 1f))
-        box(c, 29f, 84f, 71f, 98f, 7f, solid(alpha(-1, .92f)))
-        box(c, 37f, 89f, 63f, 93f, 2f, solid(alpha(color, .9f)))
+        part {
+            line(36, lens + 12, 42, lens + 18, deep, 3)
+            disc(31, lens + 7, 8, gold); disc(31, lens + 7, 6, if (fixed) mix(good, white, .7f) else pale)
+            if (fixed) check(28, lens + 5, good) else rect(28, lens + 6, 7, 2, bad)
+            rect(27, lens + 3, 2, 2, white)
+        }
+        if (t > 32) for (k in 0..3) star(intArrayOf(6, 41, 40, 5)[k], intArrayOf(20, 14, 46, 50)[k], (t / 2 + k) % 3, gold)
     }
 
-    // 1: ورقة الامتحان والعدسة: العدسة تنزل على الغلطة فتتصلح، وترجع
-    private fun exam(c: Canvas, color: Int, t: Float) {
-        panel(c, color, 11f, 9f, 89f, 115f, 11f)
-        box(c, 32f, 3f, 68f, 17f, 7f, grad(32f, 3f, 68f, 17f, mix(color, -1, .35f), color))
-        val lensY = 36f + 48f * t
-        val fixed = ((t - .65f) / .2f).coerceIn(0f, 1f)
-        val good = color; val bad = mix(color, DEEP, .7f)
-        for (k in 0..5) {
-            val y = 29f + k * 15.4f
-            val wrong = k == 3
-            c.drawCircle(25f, y, 6.2f, solid(if (wrong) mix(bad, good, fixed) else good))
-            if (!wrong || fixed >= .5f) check(c, 25f, y, 1.1f, -1, 2.2f)
+    // 2: شات بين طالب و JIN الروبوت
+    private fun chat(f: Int, bob: Int) {
+        val t = f % 70
+        val got = t > 48
+        // الروبوت فوق يمين
+        val r = bob / 2
+        part { rect(36, 3 + r, 2, 5, pale); disc(36, 2 + r, 2, if (t in 14..30 && f % 4 < 2) bad else gold) }
+        part { rect(25, 11 + r, 3, 7, mid); rect(45, 11 + r, 3, 7, mid) }
+        part {
+            box(28, 7 + r, 17, 16, pale); box(30, 10 + r, 13, 10, ink)
+            val eye = if (t % 23 < 2) 1 else 3
+            val e = 0xFF5CF2FF.toInt()
+            rect(32, 12 + r + (3 - eye), 3, eye, e); rect(38, 12 + r + (3 - eye), 3, eye, e)
+            if (t in 30..48 && f % 4 < 2) rect(34, 17 + r, 5, 2, e) else rect(34, 18 + r, 5, 1, e)
+        }
+        part { box(31, 24 + r, 11, 6, light); rect(35, 26 + r, 3, 2, gold) }
+        // الطالب تحت شمال
+        part { box(3, 45, 18, 11, mid); rect(10, 45, 4, 3, skin); rect(5, 49, 1, 7, light); rect(18, 49, 1, 7, light) }
+        part {
+            box(5, 30, 14, 15, skin); rect(5, 30, 14, 4, hair); rect(4, 32, 3, 7, hair); dot(16, 34, hair); rect(7, 28, 10, 2, hair)
+            rect(8, 37, 2, if (t % 29 < 2) 1 else 2, ink); rect(14, 37, 2, if (t % 29 < 2) 1 else 2, ink)
+            if (got) { rect(10, 42, 4, 1, ink); dot(9, 41, ink); dot(14, 41, ink) } else rect(11, 41, 2, 2, ink)
+        }
+        // سؤال الطالب
+        if (t > 3) part {
+            box(2, 8, 20, 16, white); line(9, 24, 9, 27, white, 2)
+            if (got) { disc(12, 14, 4, gold); rect(10, 19, 5, 2, amber); dot(11, 13, white) }
+            else { rect(9, 11, 6, 2, deep); rect(13, 12, 2, 4, deep); rect(11, 15, 3, 2, deep); rect(11, 17, 2, 2, deep); rect(11, 20, 2, 2, deep) }
+        }
+        // رد JIN
+        if (t > 14) part {
+            box(24, 34, 22, 18, pale); line(36, 31, 36, 34, pale, 2)
+            if (t < 30) for (k in 0..2) rect(28 + k * 6, if ((f / 2) % 3 == k) 40 else 42, 3, 3, mid)
             else {
-                c.drawLine(22.6f, y - 2.4f, 27.4f, y + 2.4f, line(-1, 2.2f))
-                c.drawLine(27.4f, y - 2.4f, 22.6f, y + 2.4f, line(-1, 2.2f))
-            }
-            box(c, 36f, y - 4f, 77f, y - .5f, 1.7f, solid(alpha(color, .55f)))
-            box(c, 36f, y + 2f, 62f, y + 5f, 1.5f, solid(alpha(color, .28f)))
-        }
-        val x = 67f
-        val handle = mix(color, DEEP, .35f)
-        c.drawLine(x + 12f, lensY + 12f, x + 23f, lensY + 24f, line(handle, 9f))
-        c.drawCircle(x, lensY, 18f, solid(alpha(mix(color, -1, .7f), .35f)))
-        c.drawCircle(x, lensY, 18f, line(handle, 5f))
-        c.drawLine(x - 11f, lensY - 3f, x - 3f, lensY - 11f, line(-1, 3f))
-    }
-
-    /** 0 → 1 بنعومة ما بين [a] و[b]. */
-    private fun step(p: Float, a: Float, b: Float) = ((p - a) / (b - a)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-
-    /** فقاعة كلام بتكبر من طرف ديلها ([ax],[ay]) وتصغر تاني. */
-    private inline fun bubble(c: Canvas, color: Int, k: Float, ax: Float, ay: Float,
-                              l: Float, t: Float, r: Float, b: Float, inside: () -> Unit) {
-        if (k <= .02f) return
-        c.save(); c.translate(ax, ay); c.scale(k, k); c.translate(-ax, -ay)
-        val edge = if (ay > b) b - 2f else t + 2f
-        val x = ax.coerceIn(l + 14f, r - 14f)
-        path.reset(); path.moveTo(x - 6f, edge); path.lineTo(ax, ay); path.lineTo(x + 6f, edge); path.close()
-        c.drawPath(path, solid(mix(color, -1, .8f)))
-        box(c, l, t, r, b, 11f, solid(mix(color, -1, .85f)))
-        inside()
-        c.restore()
-    }
-
-    // 2: محادثة بين الطالب و JIN: يسأل، JIN يفكّر ويشرح، الطالب يفهم
-    private fun jin(c: Canvas, color: Int, seconds: Float) {
-        val p = (seconds % LOOP) / LOOP
-        val light = mix(color, -1, .8f); val soft = mix(color, -1, .45f); val dark = mix(color, DEEP, .7f)
-        val end = 1 - step(p, .9f, .99f) // كل الكلام بيقفل قبل ما اللفة تعيد
-        val asked = step(p, .03f, .12f) * end
-        val answer = step(p, .2f, .29f) * end
-        val got = step(p, .66f, .76f) * end
-        val bob = sin(p * tau * 2) * 1.2f
-
-        // JIN فوق على اليمين
-        c.save(); c.translate(0f, bob)
-        c.drawLine(73f, 14f, 73f, 8f, line(soft, 2.6f))
-        c.drawCircle(73f, 7f, if (p in .2f.. .45f && (p * 24).toInt() % 2 == 0) 5f else 3.8f, solid(light))
-        box(c, 50f, 24f, 58f, 40f, 3f, solid(soft))
-        box(c, 89f, 24f, 97f, 40f, 3f, solid(soft))
-        box(c, 63f, 48f, 85f, 58f, 5f, solid(soft))
-        box(c, 55f, 13f, 92f, 50f, 13f, solid(light))
-        box(c, 60f, 20f, 87f, 43f, 8f, solid(dark))
-        val blink = if (p in .48f.. .51f || p in .82f.. .85f) .25f else 1f
-        for (x in floatArrayOf(68f, 79f)) box(c, x - 2.6f, 29f - 4f * blink, x + 2.6f, 29f + 4f * blink, 2.6f, solid(light))
-        val talking = p in .45f.. .66f && (p * 36).toInt() % 2 == 0
-        if (talking) box(c, 70f, 34f, 77f, 39f, 2.5f, solid(light))
-        else c.drawLine(70f, 36f, 77f, 36f, line(light, 2.2f))
-        c.restore()
-
-        // الطالب تحت على الشمال
-        box(c, 4f, 93f, 46f, 117f, 14f, solid(color))
-        box(c, 20f, 87f, 30f, 98f, 4f, solid(soft))
-        c.drawCircle(25f, 75f, 17f, solid(dark)) // الشعر
-        c.drawCircle(25f, 79f, 14f, solid(light))
-        box(c, 11f, 64f, 39f, 72f, 4f, solid(dark))
-        c.drawCircle(19.5f, 78f, 2.4f, solid(dark)); c.drawCircle(30.5f, 78f, 2.4f, solid(dark))
-        if (got > .5f) { path.reset(); path.moveTo(19f, 84f); path.quadTo(25f, 91f, 31f, 84f); c.drawPath(path, line(dark, 2.4f)) }
-        else c.drawCircle(25f, 86f, 2.2f, solid(dark))
-
-        // سؤال الطالب: علامة استفهام بتتحوّل لمبة لما يفهم
-        bubble(c, color, asked, 23f, 57f, 4f, 9f, 43f, 48f) {
-            val q = 1 - step(p, .64f, .71f) * end
-            if (q > .05f) {
-                c.save(); c.translate(23.5f, 28.5f); c.scale(q, q)
-                path.reset(); path.moveTo(-8f, -6f); path.cubicTo(-8f, -16f, 9f, -16f, 9f, -6f); path.cubicTo(9f, 0f, 0f, 0f, 0f, 6f)
-                c.drawPath(path, line(dark, 4.6f)); c.drawCircle(0f, 13f, 2.8f, solid(dark))
-                c.restore()
-            }
-            if (got > .05f) {
-                c.save(); c.translate(23.5f, 27f); c.scale(got, got)
-                c.drawCircle(0f, -2f, 9f, solid(color))
-                box(c, -4.5f, 6f, 4.5f, 13f, 2f, solid(dark))
-                for (k in 0..4) {
-                    val a = tau / 2 + k * tau / 8
-                    c.drawLine(cos(a) * 12f, -2f + sin(a) * 12f, cos(a) * 16f, -2f + sin(a) * 16f, line(color, 2.2f))
-                }
-                c.restore()
-            }
-        }
-
-        // رد JIN: نقط الكتابة وبعدين الشرح سطر سطر وعلامة صح
-        bubble(c, color, answer, 73f, 61f, 49f, 68f, 97f, 114f) {
-            if (p < .45f) for (k in 0..2) {
-                val up = max(0f, sin(p * tau * 9 - k * .9f))
-                c.drawCircle(61f + k * 12f, 91f - 4f * up, 3.8f, solid(mix(color, DEEP, .15f + k * .15f)))
-            } else {
-                val widths = floatArrayOf(36f, 30f, 34f)
-                for (k in 0..2) {
-                    val w = widths[k] * step(p, .45f + k * .06f, .52f + k * .06f)
-                    if (w > 2f) box(c, 91f - w, 76f + k * 9f, 91f, 80.5f + k * 9f, 2.2f, solid(if (k == 0) dark else color))
-                }
-                val ok = step(p, .63f, .69f)
-                if (ok > .05f) { c.drawCircle(61f, 106f, 6f * ok, solid(color)); check(c, 61f, 106f, ok, -1, 2.2f) }
+                for (k in 0..2) rect(27, 37 + k * 4, min((t - 30 - k * 5) * 3, intArrayOf(16, 12, 14)[k]).coerceAtLeast(0), 2, if (k == 0) dark else mid)
+                if (t > 46) check(36, 46, good)
             }
         }
     }
 
-    // 3: لوحة المستوى: أعمدة وسهم طالع
-    private fun progress(c: Canvas, color: Int, t: Float) {
-        panel(c, color, 5f, 5f, 95f, 114f, 13f)
-        for (k in 0..3) box(c, 13f, 104f - k * 22f, 87f, 105f - k * 22f, .5f, solid(alpha(color, .2f)))
-        val full = floatArrayOf(27f, 42f, 56f, 70f)
-        for (k in 0..3) {
-            val x = 13f + k * 19.7f
-            val h = full[k] * (.66f + .34f * t)
-            box(c, x, 104f - h, x + 15f, 104f, 5f, grad(x, 104f - h, x, 104f, mix(color, -1, .2f), mix(color, DEEP, .25f)))
+    // 3: أعمدة المستوى، وشخصية بتنط عليها لحد العلم
+    private fun climb(f: Int) {
+        val heights = intArrayOf(10, 18, 26, 33)
+        for (k in 0..3) part {
+            val x = 3 + k * 11
+            shade(x, 54 - heights[k], 9, heights[k], if (k % 2 == 0) white else pale, mid)
+            rect(x, 54 - heights[k], 9, 2, gold)
         }
-        val lift = 6f * t
-        val trend = mix(color, DEEP, .55f)
-        path.reset(); path.moveTo(18f, 61f - lift * .2f); path.lineTo(37f, 50f - lift * .5f)
-        path.lineTo(56f, 46f - lift * .7f); path.lineTo(80f, 24f - lift)
-        c.drawPath(path, line(trend, 4.5f))
-        c.drawCircle(80f, 24f - lift, 8f, solid(trend)); c.drawCircle(80f, 24f - lift, 3.4f, solid(-1))
+        val t = f % 48
+        val step = min(t / 9, 3)
+        val jump = if (step < 3 && t % 9 >= 4) t % 9 - 3 else 0 // 1..5
+        val x = 4 + step * 11 + jump * 2
+        val from = 54 - heights[step]
+        val to = 54 - heights[min(step + 1, 3)]
+        val ground = from + (to - from) * jump / 5
+        val y = ground - 11 - (sin(jump / 5f * PI.toFloat()) * 6).roundToInt()
+        part { rect(44, 1, 2, 20, pale) }
+        part { val w = if (f % 6 < 3) 0 else 1; rect(36, 2 + w, 8, 3, bad); rect(37, 5 + w, 7, 3, bad) }
+        part { box(x, y, 7, 6, skin); rect(x, y, 7, 2, hair); dot(x + 2, y + 3, ink); dot(x + 5, y + 3, ink) }
+        part { rect(x + 1, y + 6, 5, 3, dark); rect(x + 1, y + 9, 2, 2, ink); rect(x + 4, y + 9, 2, 2, ink) }
+        if (t > 30) for (k in 0..4) star(6 + k * 7, 8 + (k * 7 + t) % 14, k % 2, if (k % 2 == 0) gold else white)
     }
 
-    // 4: صاروخ التحديث
-    private fun rocket(c: Canvas, color: Int, seconds: Float, bob: Float) {
-        c.save(); c.translate(0f, bob * 2f)
-        val flame = swing(seconds, LOOP / 8)
-        fun fire(half: Float, end: Float, paint: Int) {
-            path.reset(); path.moveTo(50f - half, 87f)
-            path.cubicTo(50f - half, 101f, 45f, end - 6f, 50f, end)
-            path.cubicTo(55f, end - 6f, 50f + half, 101f, 50f + half, 87f); path.close()
-            c.drawPath(path, solid(paint))
+    // 4: صاروخ التحديث ونجوم بتجري
+    private fun rocket(f: Int, bob: Int) {
+        for (k in 0..7) part(false) { rect((k * 17 + 5) % 46, (k * 13 + f * (1 + k % 2)) % 52, 1, 2 + k % 3, white) }
+        val y = 5 + bob
+        part {
+            val tall = 9 + f % 3 * 2
+            for (j in 0 until tall) { val w = max(1, 6 - j / 2); rect(24 - w, y + 36 + j, w * 2, 1, if (j < 3) gold else if (j < 7) amber else bad) }
         }
-        fire(14f, 112f + 4f * flame, color)
-        fire(8f, 102f + 3f * flame, mix(color, -1, .6f))
-        val fin = mix(color, DEEP, .2f)
-        for (side in floatArrayOf(-1f, 1f)) {
-            path.reset(); path.moveTo(50f + side * 18f, 54f)
-            path.quadTo(50f + side * 46f, 70f, 50f + side * 40f, 100f)
-            path.lineTo(50f + side * 15f, 85f); path.close()
-            c.drawPath(path, solid(fin))
+        part { for (j in 0..11) { rect(14 - j / 2, y + 23 + j, 4 + j / 2, 1, mid); rect(30, y + 23 + j, 4 + j / 2, 1, deep) } }
+        part {
+            for (j in 0..35) {
+                val w = if (j < 14) 1 + (sin(j / 14f * PI.toFloat() / 2) * 8).roundToInt() else 9
+                rect(24 - w, y + j, w, 1, if (j < 9) light else white)
+                rect(24, y + j, w, 1, if (j < 9) mid else pale)
+            }
         }
-        path.reset(); path.moveTo(50f, 4f)
-        path.cubicTo(76f, 18f, 81f, 56f, 67f, 89f); path.lineTo(33f, 89f)
-        path.cubicTo(19f, 56f, 24f, 18f, 50f, 4f); path.close()
-        c.drawPath(path, grad(28f, 18f, 72f, 85f, -1, mix(-1, color, .35f)))
-        c.drawPath(path, line(alpha(-1, .9f), 1f))
-        c.drawCircle(50f, 40f, 14f, solid(fin))
-        c.drawCircle(50f, 40f, 9.5f, grad(42f, 32f, 58f, 48f, mix(color, -1, .8f), color))
-        c.drawCircle(46.8f, 36.8f, 2.4f, solid(-1))
-        box(c, 34f, 65f, 66f, 71f, 3f, solid(alpha(color, .85f)))
-        box(c, 40f, 75f, 60f, 79f, 2f, solid(alpha(color, .5f)))
-        c.restore()
+        part { disc(23, y + 18, 5, gold); disc(23, y + 18, 3, mix(mid, white, .25f)); rect(21, y + 16, 2, 2, white) }
+        part(false) { rect(15, y + 28, 18, 3, mid); rect(23, y + 32, 2, 4, deep) }
     }
 
-    // 5: طبقات التطبيق بتتركّب فوق بعض
-    private fun layers(c: Canvas, color: Int, t: Float) {
-        val gap = 18f + 5f * t
-        fun slab(y: Float, top: Int) {
-            path.reset(); path.moveTo(5f, y); path.lineTo(50f, y + 20f); path.lineTo(95f, y)
-            path.lineTo(95f, y + 7f); path.lineTo(50f, y + 27f); path.lineTo(5f, y + 7f); path.close()
-            c.drawPath(path, solid(mix(top, DEEP, .45f)))
-            path.reset(); path.moveTo(50f, y - 20f); path.lineTo(95f, y); path.lineTo(50f, y + 20f); path.lineTo(5f, y); path.close()
-            c.drawPath(path, grad(5f, y - 20f, 95f, y + 20f, mix(top, -1, .3f), top))
-            c.drawPath(path, line(alpha(-1, .75f), 1f))
-        }
-        val tones = intArrayOf(mix(color, -1, .65f), mix(color, -1, .2f), color, mix(color, DEEP, .2f))
-        for (k in 3 downTo 0) slab(57f + (k - 1.5f) * gap, tones[k])
-        check(c, 50f, 57f - 1.5f * gap, 3.6f, color, 5f)
+    // لسه في البناء: ونش بينزّل طوبة
+    private fun building(f: Int) {
+        val drop = min(f % 40, 24)
+        part { rect(6, 6, 4, 48, gold); rect(6, 6, 36, 3, gold); line(10, 18, 22, 9, amber, 2) }
+        part { rect(34, 9, 1, 8 + drop, ink) }
+        part { shade(29, 17 + drop, 12, 8, light, mid) }
+        for (k in 0..2) part { shade(14 + k * 2, 46 - k * 8, 12, 7, white, light) }
+        part { rect(3, 53, 42, 3, deep) }
     }
 }

@@ -3,73 +3,56 @@ package com.byhim.app
 import android.graphics.*
 import kotlin.math.*
 
-/** بيرسم مشاهد [IntroArt] بنقط دايرية: بتتنافر من اللمس، ومع تغيير الصفحة بتسافر للرسمة الجديدة. */
+/** بيعرض بيكسل [IntroArt]: بتتجمّع مع كل صفحة، وبتتنافر من الصباع وترجع بسوستة. */
 class IntroDots {
-    private class Frame(val cells: IntArray, val colors: IntArray)
     private val art = IntroArt()
-    private val scenes = HashMap<Int, Array<Frame?>>()
-    private val sheet = Bitmap.createBitmap(SIZE, ROWS, Bitmap.Config.ARGB_8888)
-    private val pen = Canvas(sheet).apply { scale(SIZE / 100f, SIZE / 100f) }
-    private val pixels = IntArray(SIZE * ROWS)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val px = FloatArray(SIZE * ROWS); private val py = FloatArray(SIZE * ROWS)
-    private val fromX = FloatArray(SIZE * ROWS); private val fromY = FloatArray(SIZE * ROWS)
-    private var shownCount = 0; private var fromCount = 0; private var lastScene = -1
+    private val paint = Paint() // من غير anti-alias علشان البيكسل يفضل حاد
+    private val ox = FloatArray(N); private val oy = FloatArray(N)
+    private val vx = FloatArray(N); private val vy = FloatArray(N)
+    private var lastScene = -1
     private var shake = 0f
 
     fun scatter(force: Float) { shake = force / 12f }
 
-    /** كل لقطة بتترسم مرة واحدة وتتحفظ. */
-    private fun frame(n: Int, color: Int, f: Int) = scenes.getOrPut(n) { arrayOfNulls(FRAMES) }.let { all ->
-        all[f] ?: run {
-            sheet.eraseColor(0)
-            art.draw(pen, n, color, f * IntroArt.LOOP / FRAMES)
-            sheet.getPixels(pixels, 0, SIZE, 0, 0, SIZE, ROWS)
-            // الظلال والشفاف الخفيف مبيتحولوش لنقط
-            val cells = pixels.indices.filter { pixels[it] ushr 24 > 110 }.toIntArray()
-            Frame(cells, IntArray(cells.size) { pixels[cells[it]] }).also { all[f] = it }
-        }
-    }
-
     fun draw(canvas: Canvas, n: Int, color: Int, time: Long, step: Float, cx: Float, cy: Float, width: Float, height: Float,
              since: Float, shown: Float, finger: PointF?) {
         if (shown <= 0f) return
-        if (n != lastScene) { fromCount = shownCount; px.copyInto(fromX); py.copyInto(fromY); lastScene = n }
+        if (n != lastScene) { ox.fill(0f); oy.fill(0f); vx.fill(0f); vy.fill(0f); lastScene = n }
         val moving = android.animation.ValueAnimator.areAnimatorsEnabled()
-        // اللفة بتبدأ من أولها مع كل صفحة، فالمحادثة تتشاف من السؤال
-        val at = if (moving) ((since.coerceAtLeast(0f) * 1000 / FRAME_MS).toLong() % FRAMES).toInt() else FRAMES * 3 / 4
-        val now = frame(n, color, at)
-        val wide = width / SIZE; val tall = height / ROWS
-        val size = min(wide, tall)
-        val clock = (time % 100_000) / 400f
+        art.draw(n, color, if (moving) (since.coerceAtLeast(0f) * 10).toInt() else 45)
+        val cell = min(width / IntroArt.W, height / IntroArt.H)
+        val left = cx - cell * IntroArt.W / 2
+        val top = cy - cell * IntroArt.H / 2
+        val reach = cell * 9
         shake *= .9f.pow(step)
-        for (i in now.cells.indices) {
-            val cell = now.cells[i]
-            var x = cx + (cell % SIZE - SIZE / 2 + .5f) * wide
-            var y = cy + (cell / SIZE - ROWS / 2 + .5f) * tall
-            val t = ((since - (i % 17) * .018f) / .7f).coerceIn(0f, 1f)
-            if (t < 1f) {
-                val e = 1 - (1 - t).pow(3)
-                val sx = if (fromCount > 0) fromX[i % fromCount] else cx + sin(i * 12.9f) * width / 2
-                val sy = if (fromCount > 0) fromY[i % fromCount] else cy + cos(i * 7.3f) * height / 2
-                x = sx + (x - sx) * e; y = sy + (y - sy) * e
-            }
-            if (shake > .02f) { x += sin(i * 3.7f) * shake * width / 30; y += cos(i * 5.1f) * shake * width / 30 }
+        val dt = step.coerceAtMost(2f)
+        for (i in 0 until N) {
+            val bx = left + (i % IntroArt.W) * cell
+            val by = top + (i / IntroArt.W) * cell
             finger?.let {
-                val dx = x - it.x; val dy = y - it.y; val d = max(sqrt(dx * dx + dy * dy), 1f)
-                if (d < 60) { x += dx / d * (60 - d) * .4f; y += dy / d * (60 - d) * .4f }
+                val dx = bx + ox[i] - it.x; val dy = by + oy[i] - it.y
+                val d = max(sqrt(dx * dx + dy * dy), 1f)
+                if (d < reach) { val push = (1 - d / reach) * 4.5f * dt; vx[i] += dx / d * push; vy[i] += dy / d * push }
             }
-            px[i] = x; py[i] = y
-            paint.color = (now.colors[i] and 0xFFFFFF) or ((shown * 255).toInt() shl 24)
-            canvas.drawCircle(x, y, size * (.43f + .05f * sin(clock + (cell % 7))), paint)
+            vx[i] = (vx[i] - ox[i] * .09f * dt) * .8f.pow(dt)
+            vy[i] = (vy[i] - oy[i] * .09f * dt) * .8f.pow(dt)
+            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
+            val c = art.pixels[i]
+            if (c == 0) continue
+            var x = bx + ox[i]; var y = by + oy[i]
+            // التجميع: البيكسلات بتنزل من فوق صف ورا صف
+            val t = if (moving) ((since - (IntroArt.H - i / IntroArt.W) * .008f - (i * 37 % 29) * .006f) / .45f).coerceIn(0f, 1f) else 1f
+            if (t < 1f) {
+                val away = (1 - t).pow(3)
+                x += sin(i * 12.9f) * width * .4f * away
+                y -= (height * .5f + (i * 53 % 101)) * away
+            }
+            if (shake > .02f) { x += sin(i * 3.7f + time * .05f) * shake * cell; y += cos(i * 5.1f + time * .05f) * shake * cell }
+            paint.color = c
+            paint.alpha = (shown * t * 255).toInt()
+            canvas.drawRect(x, y, x + cell + .25f, y + cell + .25f, paint)
         }
-        shownCount = now.cells.size
     }
 
-    private companion object {
-        const val SIZE = 70
-        const val ROWS = 84 // نفس نسبة 100×120
-        const val FRAMES = 80
-        const val FRAME_MS = 75 // 80 × 75 = لفة 6 ثواني
-    }
+    private companion object { const val N = IntroArt.W * IntroArt.H }
 }

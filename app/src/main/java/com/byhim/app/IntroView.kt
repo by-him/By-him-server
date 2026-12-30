@@ -12,22 +12,19 @@ import kotlin.math.*
 
 private class Page(val a: String, val b: String, val desc: String, val color: Int)
 
-// كل الألوان من عيلة واحدة (بنفسجي ← أزرق ← تركواز) فالخلفية ثابتة الطابع
+// ألوان صريحة: كل صفحة ليها لون واضح
 private val pages = listOf(
     Page("كل مذاكرتك", "في مكانها", "محاضراتك وامتحاناتك ومتابعة مستواك كلها قدامك، من غير ما تدوّر بين الجروبات واللينكات.",
-        0xFF7B5CFF.toInt()),
+        0xFF00AFC4.toInt()),
     Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
-        0xFF5E6BFF.toInt()),
+        0xFFE0306E.toInt()),
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
-        0xFF3F86FF.toInt()),
+        0xFF7446F0.toInt()),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFF22A7F0.toInt()),
+        0xFF0FB57E.toInt()),
     // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
-        0xFF9A5CFF.toInt()))
-
-/** لون رسمة وصفحة "في البناء". */
-private const val BUILDING = 0xFF19B8D4.toInt()
+        0xFFF0701F.toInt()))
 
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
@@ -51,6 +48,7 @@ class IntroView(context: Context) : View(context) {
     private val open = FloatArray(pages.size).also { it[0] = 1f }
     private var downX = 0f; private var downY = 0f; private var downAt = 0L
     private var held = false
+    private var buzzAt = 0L
     private var touched = 0L
     private var prev = 0
     private var lineEnd = 0f
@@ -175,18 +173,25 @@ class IntroView(context: Context) : View(context) {
         }
     }
 
-    /** نفس التدرّج في كل الصفحات، واللي بيتغير لونه بس. */
+    /** فاتح ومنوّر من فوق، ولون الصفحة في النص، وأسود تحت الكلام. */
     private fun back(color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-        fun shade(k: Float) = Color.rgb((Color.red(color) * k + 6 * (1 - k)).toInt(),
-            (Color.green(color) * k + 5 * (1 - k)).toInt(), (Color.blue(color) * k + 18 * (1 - k)).toInt())
-        p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(shade(.62f), shade(.36f), shade(.08f), shade(0f)),
-            floatArrayOf(0f, .36f, .68f, 1f), Shader.TileMode.CLAMP)
+        val hsv = FloatArray(3).also { Color.colorToHSV(color, it) }
+        fun tone(turn: Float, s: Float, v: Float) =
+            Color.HSVToColor(floatArrayOf((hsv[0] + turn + 360) % 360, s, v))
+        p.shader = LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(tone(0f, .80f, 1f), color, tone(0f, .90f, .46f), tone(0f, .9f, .08f), Color.BLACK),
+            floatArrayOf(0f, .24f, .48f, .66f, .76f), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
-        p.shader = RadialGradient(w / 2, h * .3f, w * .85f, alpha(color, .45f), alpha(color, 0f), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w, h, p)
+        // ركن دافي على الشمال، ونور أبيض على اليمين
+        fun glow(x: Float, y: Float, r: Float, tint: Int, a: Float) {
+            p.shader = RadialGradient(x, y, r, alpha(tint, a), alpha(tint, 0f), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+        }
+        glow(0f, 0f, w * .9f, tone(45f, .7f, 1f), .85f)
+        glow(w * .95f, h * .1f, w * .8f, mix(color, .2f), .95f)
         return bmp
     }
 
@@ -240,12 +245,11 @@ class IntroView(context: Context) : View(context) {
         // الرسمة من تحت زرار "تخطي" بمسافة مريحة لحد قبل BY HIM بشوية
         val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 68
         val artEnd = max(brandY - 24, artTop)
-        // بتملا المساحة، ولو الشاشة نسبتها مختلفة بتتمط بحد أقصى 20% علشان متبوظش
-        val unit = min((w - 16) / 100, (artEnd - artTop) / IntroArt.HIGH)
-        val artW = min(w - 16, unit * 120)
-        val artH = min(artEnd - artTop, artW / 100 * IntroArt.HIGH * 1.2f)
+        // الشكل مربع ومتوسّط المساحة من غير مطّ
+        val artW = w - 32
+        val artH = artEnd - artTop
         artBottom = artEnd
-        art.draw(c, current, if (current == pages.size) BUILDING else pages[current].color, time, step, w / 2,
+        art.draw(c, current, pages[min(current, pages.size - 1)].color, time, step, w / 2,
             artTop + (artEnd - artTop) * .5f, artW, artH,
             if (changed == 0L) age - 1.35f else (time - changed) / 1000f, smooth((age - 1.35f) / .6f), finger)
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
@@ -489,10 +493,15 @@ class IntroView(context: Context) : View(context) {
         val x = e.x / d; val y = e.y / d
         val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 92
         when (e.action) {
-            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < artBottom) finger = PointF(x, y) }
-            MotionEvent.ACTION_MOVE -> if (finger != null) finger = PointF(x, y)
+            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < artBottom && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime } }
+            MotionEvent.ACTION_MOVE -> if (finger != null) {
+                finger = PointF(x, y)
+                // اهتزاز خفيف متكرر طول ما الصباع بيزق البيكسلات
+                if (e.eventTime - buzzAt > 70) { buzzAt = e.eventTime; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+            }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
             MotionEvent.ACTION_UP -> {
+                val onArt = finger != null
                 held = false; finger = null
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
@@ -501,11 +510,12 @@ class IntroView(context: Context) : View(context) {
                     return true
                 }
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
+                else if (onArt) return true // اللعب في الرسمة ميقلبش الصفحة
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
                     if (i < pages.size - 1) go(i + 1) else check()
-                } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
+                }
             }
         }
         return true
