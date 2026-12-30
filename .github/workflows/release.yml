@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       details:
-        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، بناء، باك إند، فرونت إند، إصلاح)"
+        description: "الكروت: تاج;عنوان;وصف;صورة | ... (التاج: جديد، بناء، باك إند، فرونت إند، إصلاح. للون: التاج#fff)"
         required: false
         type: string
       min_version:
@@ -172,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          bash ./gradlew --no-daemon clean assembleRelease \
+          bash ./gradlew --no-daemon clean testDebugUnitTest assembleRelease \
             -PreleaseVersionCode="$VERSION_CODE" \
             -PreleaseVersionName="$VERSION_NAME"
 
@@ -213,7 +213,7 @@ jobs:
           sha256sum "release-assets/$APK_NAME" > release-assets/SHA256SUMS
 
           python3 - "$VERSION_CODE" "$VERSION_NAME" "$APK_NAME" "$SHA256" "$GITHUB_REPOSITORY" "v$VERSION_CODE" <<'PY'
-          import json, os, shutil, sys
+          import json, os, re, shutil, sys
 
           code, name, apk, sha, repo, tag = sys.argv[1:]
           base = f"https://github.com/{repo}/releases/download/{tag}/"
@@ -232,6 +232,11 @@ jobs:
               f = [x.strip() for x in part.replace("؛", ";").split(";")]
               if not any(f):
                   continue
+              # The colour may sit in a field of its own: تاج;#ff00ff;عنوان;وصف
+              own = [x for x in f[1:] if re.fullmatch("#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", x)]
+              if own:
+                  f.remove(own[0])
+                  f[0] = f[0].split("#")[0].strip() + own[0]
               if len(f) == 1:
                   f = ["", f[0]]
               f += ["", ""]

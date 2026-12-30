@@ -33,7 +33,11 @@ class UpdateView(context: Context) : FrameLayout(context) {
     var onSecondary: () -> Unit = {}
     var onCovered: (Boolean) -> Unit = {}
     var state = State.AVAILABLE
-        set(v) { field = v; push() }
+        set(v) {
+            // التنزيل خلص والملف اتأكدنا منه
+            if (v == State.READY && field == State.VERIFYING) Buzz.done(context)
+            field = v; push()
+        }
     var fraction = 0f
         set(v) { field = v; push() }
     var detail = ""
@@ -141,7 +145,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         val go = text(17f, 700, Color.parseColor("#1c0f4a")).apply {
             text = "حدّث دلوقتي"; gravity = Gravity.CENTER
             background = round(Color.WHITE, 29f)
-            setOnClickListener { openPage() }
+            setOnClickListener { Buzz.tap(context); openPage() }
         }
         sheet.addView(go, LinearLayout.LayoutParams(-1, px(58f)).apply { setMargins(px(24f), px(10f), px(24f), px(18f)) })
         sheet.setOnApplyWindowInsetsListener { v, insets -> v.setPadding(0, 0, 0, insets.systemWindowInsetBottom); insets }
@@ -149,7 +153,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
 
         page.visibility = INVISIBLE
         page.alpha = 0f
-        page.button.setOnClickListener { press() }
+        page.button.setOnClickListener { Buzz.tap(context); press() }
         addView(page, -1, -1)
         card.setOnTouchListener(Swipe())
     }
@@ -202,16 +206,16 @@ class UpdateView(context: Context) : FrameLayout(context) {
 
         val percent = floor(fraction * 100).toInt()
         val label = when (state) {
-            State.AVAILABLE -> "نزّل وثبّت"
+            State.AVAILABLE -> "حدّث"
             State.CHECKING -> "ثواني…"
-            State.DOWNLOADING -> "جاري التنزيل"
+            State.DOWNLOADING -> "بينزّل $percent%"
             State.VERIFYING -> "بنتأكد من الملف…"
             State.PERMISSION -> "افتح الإعدادات"
             State.READY -> "ثبّت دلوقتي"
             State.INSTALLING -> "جاري التثبيت…"
             State.FAILED -> "جرّب تاني"
         }
-        page.action(label, if (state == State.DOWNLOADING) "$percent%" else toVersion)
+        page.action(label, toVersion)
         page.progress(
             if (state == State.DOWNLOADING) fraction else 1f,
             state == State.CHECKING || state == State.VERIFYING || state == State.INSTALLING)
@@ -244,6 +248,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
             page.progress(1f, false)
             page.themed(true)
             finished = true
+            Buzz.done(context)
         }
     }
 
@@ -385,7 +390,7 @@ class UpdateView(context: Context) : FrameLayout(context) {
         override fun onDraw(cv: Canvas) {
             if (items.isEmpty()) return
             val now = android.os.SystemClock.uptimeMillis()
-            if (sheetOpen && !held && !busy && last != 0L) progress += min(now - last, 50L) / 2000f
+            if (sheetOpen && !held && !busy && last != 0L) progress += min(now - last, 50L) / 5000f
             last = now
             val gap = 6 * d
             var x = (width - ((items.size - 1) * (6 * d + gap) + 36 * d)) / 2

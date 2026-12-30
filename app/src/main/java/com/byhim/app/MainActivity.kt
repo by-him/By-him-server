@@ -80,11 +80,11 @@ class MainActivity : Activity() {
         addContentView(view, android.view.ViewGroup.LayoutParams(-1, -1))
     }
 
-    /** A tap on an update notification starts the update right away. */
+    /** A tap on an update notification opens the update page. */
     private fun updateFromNotification(from: Intent) {
         if (from.getStringExtra("update") != "1" || from.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         from.removeExtra("update")
-        updateManager.updateNow()
+        updateManager.openUpdate()
     }
 
     override fun onResume() {

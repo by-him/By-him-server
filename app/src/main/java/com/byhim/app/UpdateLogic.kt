@@ -26,10 +26,12 @@ object UpdateLogic {
 
 /** "تاج" or "تاج#ff9500" from the release notes: the label to show and the custom colour, if any. */
 fun parseTag(raw: String): Pair<String, String?> {
-    val color = Regex("#[0-9a-fA-F]{6}\\s*$").find(raw)
+    val color = Regex("#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\\s*$").find(raw)
     val name = raw.substring(0, color?.range?.first ?: raw.length).trim()
         .replace("اند", "إند").replace("اصلاح", "إصلاح")
-    return name.ifEmpty { "جديد" } to color?.value?.trim()
+    // Android does not read the short #fff form, so write it out in full.
+    val hex = color?.groupValues?.get(1)?.let { if (it.length == 3) it.map { d -> "$d$d" }.joinToString("") else it }
+    return name.ifEmpty { "جديد" } to hex?.let { "#$it" }
 }
 
 /** One card in a row, and the share of the row's width it takes. */

@@ -104,14 +104,41 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         addView(ScrollView(context).apply { isFillViewport = true; addView(column) }, -1, -1)
 
         button.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        button.background = Fill { cv, r, p ->
-            p.color = c(if (working || fill < 1f) "#2a1f55" else "#6c4ce6")
-            cv.drawRoundRect(r, dp(31f), dp(31f), p)
-            if (!working && fill < 1f) {
-                cv.clipPath(Path().apply { addRoundRect(r, dp(31f), dp(31f), Path.Direction.CW) })
-                p.color = c("#6c4ce6")
-                cv.drawRect(r.right - r.width() * fill, r.top, r.right, r.bottom, p)
+        // Glass like the header: its colours, the two bubbles and a lit edge.
+        action.background = Fill { cv, r, p ->
+            val round = r.height() / 2
+            val shape = Path().apply { addRoundRect(r, round, round, Path.Direction.CW) }
+            cv.save()
+            cv.clipPath(shape)
+            p.color = c("#f214102b")
+            cv.drawRect(r, p)
+            // While downloading the colours fill from the right.
+            val part = if (working) 0f else fill
+            cv.save()
+            cv.clipRect(r.right - r.width() * part, r.top, r.right, r.bottom)
+            p.color = Color.BLACK
+            p.shader = linear(r, 100f, intArrayOf(c("#d93a1d8f"), c("#d97b5cff"), c("#cc4a9fe8")), floatArrayOf(0f, .55f, 1f))
+            cv.drawRect(r, p)
+            cv.restore()
+            fun bubble(x: Float, y: Float, radius: Float, from: Int, to: Int) {
+                val box = RectF(x - radius, y - radius, x + radius, y + radius)
+                p.style = Paint.Style.FILL; p.color = Color.BLACK
+                p.shader = linear(box, 155f, intArrayOf(from, to), floatArrayOf(0f, .85f))
+                cv.drawOval(box, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f)
+                p.shader = linear(box, 160f, intArrayOf(c("#b3ffffff"), c("#00ffffff")), floatArrayOf(0f, .6f))
+                cv.drawOval(box, p)
+                p.style = Paint.Style.FILL
             }
+            bubble(r.left + r.height() * .35f, r.bottom, r.height() * .8f, c("#b3c4fff4"), c("#1a63bdf0"))
+            bubble(r.right - r.height() * .2f, r.top, r.height() * .7f, c("#99e3c8ff"), c("#1aa77bff"))
+            p.shader = linear(r, 180f, intArrayOf(c("#59ffffff"), c("#00ffffff")), floatArrayOf(0f, .5f))
+            cv.drawRect(r, p)
+            cv.restore()
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f); p.color = Color.BLACK
+            p.shader = linear(r, 160f, intArrayOf(c("#e6ffffff"), c("#26ffffff"), c("#806fe3db")), floatArrayOf(0f, .5f, 1f))
+            val edge = dp(.75f)
+            cv.drawRoundRect(r.left + edge, r.top + edge, r.right - edge, r.bottom - edge, round, round, p)
         }
         button.isClickable = true
         button.setOnTouchListener { v, e ->
@@ -122,13 +149,24 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         action.gravity = Gravity.CENTER
         badge.gravity = Gravity.CENTER
         badge.textDirection = View.TEXT_DIRECTION_LTR
-        badge.setTextColor(c("#3a1d8f"))
+        badge.setTextColor(Color.WHITE)
+        // The next version, in a glass pill of the same colours.
         badge.background = Fill { cv, r, p ->
-            p.color = Color.WHITE
-            cv.drawRoundRect(r, r.height() / 2, r.height() / 2, p)
+            val round = r.height() / 2
+            p.style = Paint.Style.FILL; p.color = c("#f214102b")
+            cv.drawRoundRect(r, round, round, p)
+            p.color = Color.BLACK
+            p.shader = linear(r, 155f, intArrayOf(c("#b36fe3db"), c("#9963bdf0"), c("#cc7d6bff")), floatArrayOf(0f, .45f, 1f))
+            cv.drawRoundRect(r, round, round, p)
+            p.shader = linear(r, 180f, intArrayOf(c("#66ffffff"), c("#00ffffff")), floatArrayOf(0f, .5f))
+            cv.drawRoundRect(r, round, round, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.5f)
+            p.shader = linear(r, 160f, intArrayOf(c("#e6ffffff"), c("#33ffffff")), floatArrayOf(0f, 1f))
+            val edge = dp(.75f)
+            cv.drawRoundRect(r.left + edge, r.top + edge, r.right - edge, r.bottom - edge, round, round, p)
         }
         button.addView(action, LinearLayout.LayoutParams(0, -1, 7f))
-        button.addView(badge, LinearLayout.LayoutParams(0, -1, 3f).apply { setMargins(px(7f), px(7f), px(7f), px(7f)) })
+        button.addView(badge, LinearLayout.LayoutParams(0, -1, 3f).apply { marginStart = px(10f) })
         addView(button, LayoutParams(-1, px(66f), Gravity.BOTTOM).apply { setMargins(px(24f), 0, px(24f), px(18f)) })
     }
 
@@ -145,11 +183,11 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         if (value < 1f && value > fill) {
             fillAnimator = android.animation.ValueAnimator.ofFloat(fill, value).apply {
                 duration = 200
-                addUpdateListener { fill = it.animatedValue as Float; button.background.invalidateSelf() }
+                addUpdateListener { fill = it.animatedValue as Float; action.background.invalidateSelf() }
                 start()
             }
         } else fill = value
-        button.background.invalidateSelf()
+        action.background.invalidateSelf()
     }
 
     /** Full width headline, used by the screen shown after an update. */
@@ -208,11 +246,31 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         frame()
     }
 
-    /** Lights the first [count] cards. */
-    fun lit(count: Int) = cards.forEachIndexed { i, card -> card.second(i < count) }
+    private var wanted = 0
+    private var shown = 0
+    private var stepping = false
+    private val step = object : Runnable {
+        override fun run() {
+            stepping = shown < wanted
+            if (!stepping) return
+            cards.getOrNull(shown++)?.second?.invoke(true)
+            postDelayed(this, 420)
+        }
+    }
+
+    /** Lights the first [count] cards, one after another. */
+    fun lit(count: Int) {
+        wanted = count.coerceIn(0, cards.size)
+        if (wanted < shown) {
+            shown = wanted
+            cards.forEachIndexed { i, card -> card.second(i < shown) }
+        }
+        if (!stepping && shown < wanted) step.run()
+    }
 
     fun items(items: List<Item>, version: String) {
         list.removeAllViews(); cards.clear()
+        removeCallbacks(step); stepping = false; wanted = 0; shown = 0
         val v = (version.filter { it.isDigit() }.toLongOrNull() ?: 0L) % 2
         val pattern = PATTERNS.getOrNull(items.size - 1)?.split(" ")?.get(v.toInt())
             ?: "SGG".repeat(items.size).take(items.size).replace(Regex("G$"), "S").replace(Regex("SGS$"), "SSS")
@@ -255,7 +313,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
             }
         }
         val title = label(item.title, 16f, 500, Color.WHITE)
-        val sub = label(item.text, 14f, 300, c("#8e8e93"))
+        val sub = label(item.text, 14f, 300, c("#c7c7cc"))
         if (item.text.isEmpty()) sub.visibility = View.GONE
         val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(sub) }
         val card = LinearLayout(context)
@@ -268,18 +326,36 @@ class UpdatePage(context: Context) : FrameLayout(context) {
         if (!strip) card.addView(Space(context), LinearLayout.LayoutParams(1, px(14f), 1f))
         card.addView(words, LinearLayout.LayoutParams(if (strip) 0 else -1, -2, if (strip) 1f else 0f)
             .apply { if (strip) marginStart = px(14f) })
-        if (kind == 'T') card.minimumHeight = px(180f)
+        if (kind == 'T' || kind == 'B') card.minimumHeight = px(270f)
+        val big = kind == 'T' || kind == 'B'
+        if (big) icon.visibility = View.INVISIBLE
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
         card.background = Fill { cv, r, p ->
-            run {
-                val mix = Color.rgb((Color.red(key) * .24f + 28 * .76f).toInt(),
-                    (Color.green(key) * .24f + 28 * .76f).toInt(), (Color.blue(key) * .24f + 30 * .76f).toInt())
-                p.shader = linear(r, 160f, intArrayOf(mix, c("#1c1c1e")), floatArrayOf(0f, .75f))
-            }
+            fun tint(k: Float) = Color.rgb((Color.red(key) * k + 22 * (1 - k)).toInt(),
+                (Color.green(key) * k + 22 * (1 - k)).toInt(), (Color.blue(key) * k + 26 * (1 - k)).toInt())
+            p.shader = linear(r, 160f, intArrayOf(tint(.42f), tint(.16f)), floatArrayOf(0f, 1f))
             val round = if (strip) min(r.height() / 2, dp(30f)) else dp(30f)
             cv.drawRoundRect(r, round, round, p)
             p.shader = null
             p.color = key; p.alpha = (glow * 255).toInt()
             cv.drawRoundRect(r, round, round, p)
+            // A tall card gets a large outline on the left, above the words, so it does not look empty.
+            val room = words.top - dp(8f)
+            if (big && room > dp(60f)) {
+                val size = min(r.width() * .7f, room * 1.1f)
+                outline.color = shade(key, c("#12101a"))
+                outline.alpha = 235
+                outline.strokeWidth = dp(7f) * 24f / size
+                cv.save()
+                cv.clipPath(Path().apply { addRoundRect(r, round, round, Path.Direction.CW) })
+                cv.translate(-size * .12f, (room - size) / 2 + dp(6f))
+                cv.scale(size / 24f, size / 24f)
+                cv.drawPath(path, outline)
+                cv.restore()
+            }
         }
         val h = px(if (strip) 22f else 18f); val t = px(if (strip) 16f else 18f)
         card.setPadding(h, t, h, t)
@@ -291,7 +367,7 @@ class UpdatePage(context: Context) : FrameLayout(context) {
                     addUpdateListener {
                         glow = it.animatedValue as Float
                         title.setTextColor(shade(Color.WHITE, c("#12101a")))
-                        sub.setTextColor(shade(c("#8e8e93"), c("#d912101a")))
+                        sub.setTextColor(shade(c("#c7c7cc"), c("#d912101a")))
                         card.invalidate(); icon.invalidate()
                     }
                     start()

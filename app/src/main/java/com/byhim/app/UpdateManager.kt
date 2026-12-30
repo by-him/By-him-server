@@ -88,26 +88,15 @@ class UpdateManager(private val activity: Activity) {
     /** The intro page draws the update; null when there is nothing to show. */
     var onShow: (UpdateView?) -> Unit = {}
 
-    /** Set by updateNow(): the next screen starts downloading by itself. */
-    private var startNow = false
+    /** Set by openUpdate(): the next screen opens on the update page. */
+    private var openPage = false
 
-    fun updateNow() {
+    /** A notification tap: show the page only. Nothing downloads until the student presses. */
+    fun openUpdate() {
         skippedVersion = 0
-        startNow = true
+        openPage = true
         val screen = view
-        if (screen != null) begin(screen) else checkForUpdate()
-    }
-
-    private fun begin(screen: UpdateView) {
-        startNow = false
-        screen.openNow()
-        when (screen.state) {
-            UpdateView.State.AVAILABLE -> startDownload()
-            UpdateView.State.FAILED -> retry()
-            UpdateView.State.READY -> install()
-            UpdateView.State.PERMISSION -> openPermission()
-            else -> {}
-        }
+        if (screen != null) { openPage = false; screen.openNow() } else checkForUpdate()
     }
 
     /** True while another full screen is on top; the update screen waits. */
@@ -276,10 +265,10 @@ class UpdateManager(private val activity: Activity) {
             } finally {
                 checking.set(false)
                 main.post {
-                    if (startNow && offline && view == null && !activity.isFinishing) {
+                    if (openPage && offline && view == null && !activity.isFinishing) {
                         Toast.makeText(activity, "مفيش اتصال، اتأكد من الإنترنت", Toast.LENGTH_LONG).show()
                     }
-                    startNow = false // nothing to start: do not start something later
+                    openPage = false // nothing to open: do not open something later
                 }
             }
         }
@@ -325,11 +314,12 @@ class UpdateManager(private val activity: Activity) {
     private fun show(found: ReleaseInfo, ready: Boolean) {
         if (activity.isFinishing || activity.isDestroyed) return
         view?.let { open ->
-            if (open.state == UpdateView.State.AVAILABLE && UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)) {
-                forced = true
+            val must = UpdateLogic.isForced(currentVersionCode(), found.minVersionCode)
+            if (open.state == UpdateView.State.AVAILABLE && (must || found.versionCode > (release?.versionCode ?: 0))) {
+                forced = must
                 release = found
                 prefs.edit().putString("notes_${found.versionCode}", found.changelog).apply()
-                open.required = true
+                open.required = must
                 open.toVersion = found.versionName
                 open.changelog = found.changelog
                 if (ready) open.state = UpdateView.State.READY
@@ -361,7 +351,7 @@ class UpdateManager(private val activity: Activity) {
         }
         view = screen
         onShow(screen)
-        if (startNow) begin(screen)
+        if (openPage) { openPage = false; screen.openNow() }
     }
 
     /** Reads update.json again: a newer release may have replaced the one on screen. */
@@ -441,7 +431,7 @@ class UpdateManager(private val activity: Activity) {
                     .setTitle("تحديث BY HIM ${target.versionName}")
                     .setMimeType("application/vnd.android.package-archive")
                     .setAllowedOverMetered(true)
-                    .setAllowedOverRoaming(false)
+                    .setAllowedOverRoaming(true)
                     .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, "byhim-${target.versionName}.apk")
                 downloadId = manager.enqueue(request)
                 prefs.edit().putLong(PREF_DOWNLOAD, downloadId).putString(PREF_SHA, target.sha256).apply()
@@ -480,7 +470,7 @@ class UpdateManager(private val activity: Activity) {
             }
             if (status == DownloadManager.STATUS_PAUSED) view?.detail = "مستنيين الإنترنت يرجع…"
             when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> verify(target)
+                DownloadManager.STATUS_SUCCESSFUL -> verify(target, mirror)
                 DownloadManager.STATUS_FAILED -> {
                     val reason = long(DownloadManager.COLUMN_REASON)
                     forgetDownload()
@@ -512,7 +502,7 @@ class UpdateManager(private val activity: Activity) {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
-    private fun verify(target: ReleaseInfo) {
+    private fun verify(target: ReleaseInfo, mirror: Int) {
         view?.apply { detail = "ثواني وهيبقى جاهز"; state = UpdateView.State.VERIFYING }
         verifier.execute {
             try {
@@ -533,7 +523,12 @@ class UpdateManager(private val activity: Activity) {
                     // Keep the finished download: after freeing space, retry does not download again.
                     main.post { fail("مفيش مساحة كفاية على الموبايل") }
                 } else {
-                    main.post { forgetDownload(); fail("الملف مش سليم، جرّب تنزّله تاني") }
+                    main.post {
+                        forgetDownload()
+                        // الملف باظ من رابط: جرّب الرابط الاحتياطي قبل ما تقول فشل
+                        if (mirror + 1 < target.mirrors.size) startDownload(mirror + 1)
+                        else fail("الملف مش سليم، جرّب تنزّله تاني")
+                    }
                 }
             }
         }

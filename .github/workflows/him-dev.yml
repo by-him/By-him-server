@@ -73,8 +73,8 @@ jobs:
           fi
           # Fail before the long build if a colour is mistyped.
           for color in "$COLOR1" "$COLOR2" "$COLOR3" "$COLOR4"; do
-            if [[ -n "$color" && ! "$color" =~ ^[[:space:]]*#?[0-9a-fA-F]{6}[[:space:]]*$ ]]; then
-              echo "::error::Colour must be 6 hex digits, like #ff9500 (got: $color)"
+            if [[ -n "$color" && ! "$color" =~ ^[[:space:]]*#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})[[:space:]]*$ ]]; then
+              echo "::error::Colour must be 3 or 6 hex digits, like #fff or #ff9500 (got: $color)"
               exit 1
             fi
           done
@@ -127,11 +127,18 @@ jobs:
           for part, color in cards:
               f = [x.strip() for x in part.replace("؛", ";").split(";")]
               if any(f):
+                  # The colour may also sit in a field of its own: تاج;#ff00ff;عنوان;وصف
+                  own = [x for x in f[1:] if re.fullmatch("#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", x)]
+                  if own:
+                      f.remove(own[0])
+                      color = color or own[0][1:]
                   if len(f) == 1: f = ["جديد", f[0]]
                   f += ["", ""]
                   # The colour box wins, then a 4th field: تاج;عنوان;وصف;#ff9500
                   color = color or f[3].lstrip("#")
                   tag = f[0]
+                  if re.fullmatch("[0-9a-fA-F]{3}", color):
+                      color = "".join(d * 2 for d in color)
                   if re.fullmatch("[0-9a-fA-F]{6}", color):
                       tag = tag.split("#")[0].strip() + "#" + color
                   items.append({"tag": tag, "title": f[1], "text": f[2], "image": ""})
