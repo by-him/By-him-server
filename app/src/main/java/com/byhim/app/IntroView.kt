@@ -19,12 +19,12 @@ private val pages = listOf(
     Page("اعرف", "غلطك فين", "حل الامتحان وشوف نتيجتك، وراجع كل سؤال وقعت فيه قبل ما يتكرر.",
         0xFFE0306E.toInt()),
     Page("مش فاهم ؟", "اسأل JIN", "ابعتله سؤالك في أي وقت، وهو يشرحهولك خطوة خطوة لحد ما يثبت معاك.",
-        0xFF7446F0.toInt()),
+        0xFFD08A12.toInt()),
     Page("تابع", "مستواك", "كل مادة قدامك بنسبة تقدمها، فتعرف أنت فين وتبدأ منين وتكمّل إيه.",
-        0xFF0FB57E.toInt()),
+        0xFF5B4BE0.toInt()),
     // صفحة التحديثات: العنوان والوصف بيتغيروا لما ينزل تحديث
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
-        0xFFF0701F.toInt()))
+        0xFF12A77A.toInt()))
 
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
@@ -246,7 +246,7 @@ class IntroView(context: Context) : View(context) {
         val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 50
         val artEnd = max(brandY - 18, artTop)
         // الشكل مربع ومتوسّط المساحة من غير مطّ
-        val artW = w - 20
+        val artW = w - 24
         val artH = artEnd - artTop
         artBottom = artEnd
         art.draw(c, current, pages[min(current, pages.size - 1)].color, time, step, w / 2,
@@ -501,7 +501,6 @@ class IntroView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null }
             MotionEvent.ACTION_UP -> {
-                val onArt = finger != null
                 held = false; finger = null
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
@@ -510,12 +509,11 @@ class IntroView(context: Context) : View(context) {
                     return true
                 }
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
-                else if (onArt) return true // اللعب في الرسمة ميقلبش الصفحة
                 else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
                     if (i < pages.size - 1) go(i + 1) else check()
-                }
+                } else if (tap && e.eventTime - downAt < 300) go(i + if (x < w / 2) 1 else -1)
             }
         }
         return true

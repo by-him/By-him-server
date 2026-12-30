@@ -3,86 +3,102 @@ package com.byhim.app
 import android.graphics.*
 import kotlin.math.*
 
-/** بيعرض بيكسل [IntroArt]: بتتجمّع مع كل صفحة، وبتتنافر من الصباع وترجع بسوستة. */
+/** نقط كبيرة بترسم أشكال [IntroArt]: بتتحوّل بين الصفحات، وبتتنافر من الصباع وترجع بسوستة. */
 class IntroDots {
     private val art = IntroArt()
-    private val paint = Paint() // من غير anti-alias علشان البيكسل يفضل حاد
-    private val ox = FloatArray(N); private val oy = FloatArray(N)
-    private val vx = FloatArray(N); private val vy = FloatArray(N)
-    private var lastScene = -1
-    // آخر مكان ولون لكل بيكسل ظاهر، علشان يتفك ويتكوّن في الشكل الجديد
-    private val lastX = FloatArray(N); private val lastY = FloatArray(N); private val lastC = IntArray(N)
-    private val fromX = FloatArray(N); private val fromY = FloatArray(N); private val fromC = IntArray(N)
-    private var lastCount = 0; private var fromCount = 0
+    private val shapes = HashMap<Int, FloatArray>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ox = FloatArray(MAX); private val oy = FloatArray(MAX)
+    private val vx = FloatArray(MAX); private val vy = FloatArray(MAX)
+    private val lastX = FloatArray(MAX); private val lastY = FloatArray(MAX)
+    private val fromX = FloatArray(MAX); private val fromY = FloatArray(MAX)
+    private var count = 0; private var fromCount = 0; private var lastScene = -1
+    private var oldFinger: PointF? = null
     private var shake = 0f
+    // مجموعة لكل (مقاس × لمعان) علشان آلاف الذرّات تترسم بسرعة
+    private val groups = Array(9) { FloatArray(MAX * 2) }
+    private val used = IntArray(9)
 
     fun scatter(force: Float) { shake = force / 12f }
 
     fun draw(canvas: Canvas, n: Int, color: Int, time: Long, step: Float, cx: Float, cy: Float, width: Float, height: Float,
              since: Float, shown: Float, finger: PointF?) {
         if (shown <= 0f) return
-        if (n != lastScene) {
-            fromCount = lastCount
-            lastX.copyInto(fromX); lastY.copyInto(fromY); lastC.copyInto(fromC)
-            ox.fill(0f); oy.fill(0f); vx.fill(0f); vy.fill(0f); lastScene = n
-        }
+        if (n != lastScene) { fromCount = count; lastX.copyInto(fromX); lastY.copyInto(fromY); lastScene = n }
+        val pts = shapes.getOrPut(n) { art.points(n) }
+        count = min(pts.size / 3, MAX)
         val moving = android.animation.ValueAnimator.areAnimatorsEnabled()
-        art.draw(n, color, if (moving) (since.coerceAtLeast(0f) * 10).toInt() else 45)
-        val cell = min(width / IntroArt.W, height / IntroArt.H)
-        val left = cx - cell * IntroArt.W / 2
-        val top = cy - cell * IntroArt.H / 2
-        val reach = cell * 12
-        shake *= .9f.pow(step)
-        var count = 0
+        val unit = min(width, height) / 108f
+        val clock = if (moving) (time % 600_000) / 1000f else 0f
         val dt = step.coerceAtMost(2f)
-        for (i in 0 until N) {
-            val bx = left + (i % IntroArt.W) * cell
-            val by = top + (i / IntroArt.W) * cell
-            finger?.let {
-                val dx = bx + ox[i] - it.x; val dy = by + oy[i] - it.y
-                val d = max(sqrt(dx * dx + dy * dy), 1f)
-                if (d < reach) { val push = (1 - d / reach) * 4.5f * dt; vx[i] += dx / d * push; vy[i] += dy / d * push }
+        // سرعة الصباع بتزق النقط في اتجاه حركته
+        val last = oldFinger
+        val mx = if (finger != null && last != null) finger.x - last.x else 0f
+        val my = if (finger != null && last != null) finger.y - last.y else 0f
+        oldFinger = finger?.let { PointF(it.x, it.y) }
+        shake *= .9f.pow(step)
+        val tint = Color.rgb((Color.red(color) + 255 * 3) / 4, (Color.green(color) + 255 * 3) / 4, (Color.blue(color) + 255 * 3) / 4)
+        used.fill(0)
+        for (i in 0 until count) {
+            var lx = pts[i * 3]; var ly = pts[i * 3 + 1]
+            if (pts[i * 3 + 2] > 0) when (n) { // حركة كل صفحة
+                0 -> { val k = 1 + sin(clock * 2.4f) * .08f; lx *= k; ly = -11 + (ly + 11) * k }
+                1 -> { lx += sin(clock * 2f) * 1.5f; ly += cos(clock * 2f) * 1.5f }
+                2 -> { val a = sin(clock * 1.8f) * .35f; val dx = lx - 35; val dy = ly + 33
+                    lx = 35 + dx * cos(a) - dy * sin(a); ly = -33 + dx * sin(a) + dy * cos(a) }
+                3 -> ly += sin(clock * 2.4f) * 2.5f
+                4 -> lx *= 1 + sin(clock * 4) * .035f
+                else -> { val a = clock * .7f; val x = lx; lx = x * cos(a) - ly * sin(a); ly = x * sin(a) + ly * cos(a) }
             }
-            vx[i] = (vx[i] - ox[i] * .09f * dt) * .8f.pow(dt)
-            vy[i] = (vy[i] - oy[i] * .09f * dt) * .8f.pow(dt)
-            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
-            val c = art.pixels[i]
-            if (c == 0) continue
-            var x = bx + ox[i]; var y = by + oy[i]
-            var tint = c
-            var seen = 1f
-            val seed = (i * 37 % 101) / 101f
-            val t = if (moving) ((since - seed * .25f) / .75f).coerceIn(0f, 1f) else 1f
+            var x = cx + lx * unit + sin(clock * 1.7f + i) * unit * .35f
+            var y = cy + ly * unit + cos(clock * 1.4f + i * 2) * unit * .35f
+            val seed = (i * 73 % 101) / 101f
+            val t = if (moving) ((since - seed * .2f) / 1.1f).coerceIn(0f, 1f) else 1f
             if (t < 1f) {
-                if (fromCount > 0) {
-                    // يتفك من الشكل القديم، يلف، ويركب في مكانه الجديد
-                    val j = (count * 131 + 17) % fromCount
-                    val e = t * t * (3 - 2 * t)
-                    val burst = sin(e * PI.toFloat()) * cell * (6 + seed * 14)
-                    val a = i * 2.399f + e * 3f
-                    x = fromX[j] + (x - fromX[j]) * e + cos(a) * burst
-                    y = fromY[j] + (y - fromY[j]) * e + sin(a) * burst
-                    tint = blend(fromC[j], c, e)
-                } else {
-                    val away = (1 - t).pow(3)
-                    x += sin(i * 12.9f) * width * .5f * away
-                    y -= (height * .5f + (i * 53 % 101)) * away
-                    seen = t
+                val j = if (fromCount > 0) i * 131 % fromCount else 0
+                val sx = if (fromCount > 0) fromX[j] else cx + cos(i * 2.4f) * width * (.5f + seed * .5f)
+                val sy = if (fromCount > 0) fromY[j] else cy + sin(i * 2.4f) * height * (.5f + seed * .5f)
+                val radius = unit * 30 * sqrt((i * 37 % 997) / 997f)
+                val angle = i * 2.399f + t * 4f
+                val bx = cx + cos(angle) * radius; val by = cy + sin(angle) * radius
+                if (t < .5f) { val e = smooth(t * 2); x = sx + (bx - sx) * e; y = sy + (by - sy) * e }
+                else { val e = smooth(t * 2 - 1); x = bx + (x - bx) * e; y = by + (y - by) * e }
+            }
+            finger?.let {
+                val dx = x + ox[i] - it.x; val dy = y + oy[i] - it.y
+                val d = max(sqrt(dx * dx + dy * dy), 1f)
+                val reach = unit * 22
+                if (d < reach) {
+                    val push = (reach - d + seed * unit * 2) * .16f * dt
+                    vx[i] += dx / d * push + mx * .08f
+                    vy[i] += dy / d * push + my * .08f
                 }
             }
-            if (shake > .02f) { x += sin(i * 3.7f + time * .05f) * shake * cell * .5f; y += cos(i * 5.1f + time * .05f) * shake * cell * .5f }
-            lastX[count] = x; lastY[count] = y; lastC[count] = tint; count++
-            paint.color = tint
-            paint.alpha = (shown * seen * 255).toInt()
-            canvas.drawRect(x, y, x + cell + .25f, y + cell + .25f, paint)
+            // سوستة ناعمة، وكل نقطة ليها وزن شوية مختلف
+            val spring = (.03f + seed * .025f) * dt
+            val drag = .78f.pow(dt)
+            vx[i] = (vx[i] - ox[i] * spring) * drag; vy[i] = (vy[i] - oy[i] * spring) * drag
+            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
+            lastX[i] = x + ox[i]; lastY[i] = y + oy[i]
+            val jitter = if (shake > .02f) sin(i * 3.7f + time * .05f) * shake * unit else 0f
+            val glow = ((sin(clock * 2.4f + i * .9f) + 1) * 1.49f).toInt().coerceIn(0, 2)
+            val g = (i % 3) * 3 + glow
+            groups[g][used[g]++] = lastX[i] + jitter; groups[g][used[g]++] = lastY[i] - jitter
         }
-        lastCount = count
+        paint.strokeCap = Paint.Cap.ROUND
+        for (g in 0 until 9) {
+            paint.color = if (g / 3 == 0) tint else Color.WHITE
+            paint.alpha = (shown * ALPHAS[g % 3]).toInt()
+            paint.strokeWidth = unit * SIZES[g / 3]
+            canvas.drawPoints(groups[g], 0, used[g], paint)
+        }
     }
 
-    private fun blend(a: Int, b: Int, k: Float) = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(),
-        (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt())
+    private fun smooth(t: Float) = t * t * (3 - 2 * t)
 
-    private companion object { const val N = IntroArt.W * IntroArt.H }
+    private companion object {
+        const val MAX = IntroArt.COUNT
+        val SIZES = floatArrayOf(.65f, .95f, 1.45f)
+        val ALPHAS = intArrayOf(120, 200, 255)
+    }
 }
