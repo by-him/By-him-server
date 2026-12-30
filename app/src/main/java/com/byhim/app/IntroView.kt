@@ -352,7 +352,7 @@ class IntroView(context: Context) : View(context) {
         val reading = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
         val ready = if (changed == 0L) age > 1.35f else time - changed > PixelScene.TRANSITION
         if (!done && !held && !art.busy && !reading && ready && i < pages.size - 1) {
-            progress = min(1f, progress + step / 60f / art.duration(i))
+            progress = min(1f, progress + step / 60f / art.duration())
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
         // الأنيميشن بيتكرر طول ما الصفحة ظاهرة، ويقف لوحده لما التطبيق يتغطى
