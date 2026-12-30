@@ -45,10 +45,6 @@ class IntroView(context: Context) : View(context) {
     private var i = 0; private var old = 0; private var done = false
     // لون صفحة "قريبًا" من ليلها
     private fun themeColor(n: Int) = if (n >= pages.size) 0xFF8A62C4.toInt() else pages[n].color
-    private fun deep(color: Int) = Color.rgb(Color.red(color) / 7, Color.green(color) / 7, Color.blue(color) / 7)
-    private fun blend(a: Int, b: Int, t: Float) = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
     private var born = 0L; private var changed = 0L; private var last = 0L
     private var progress = 0f
     private val open = FloatArray(pages.size).also { it[0] = 1f }
@@ -59,6 +55,7 @@ class IntroView(context: Context) : View(context) {
     private var prev = 0
     private var lineEnd = 0f
     private var finger: PointF? = null
+    private var travel = 0f; private var moveX = 0f; private var moveY = 0f
     private var artBottom = 0f
     private var ripX = 0f; private var ripY = 0f; private var ripAt = 0L
 
@@ -85,12 +82,13 @@ class IntroView(context: Context) : View(context) {
 
     private fun check() {
         if (checking || checkLabel.startsWith("إنت")) return
-        checking = true; checkLabel = "بيدوّر…"; post(spin)
+        checking = true; checkAt = now; answerAt = 0L; checkLabel = "بيدوّر…"; post(spin)
         onCheck()
     }
 
     /** The search stays visible long enough to be seen, and says what it found. */
     fun checked(result: Int) {
+        answerFrom = checkFill(); answerAt = now
         postDelayed({
             checking = false; removeCallbacks(spin)
             notes = readNotes()
@@ -107,6 +105,13 @@ class IntroView(context: Context) : View(context) {
         }, 1600)
     }
     private var lift = 0f
+    private var checkAt = 0L; private var answerAt = 0L; private var answerFrom = 0f
+    /** الزرار بيتملي وهو بيدوّر، ويكمل للآخر لما الرد ييجي. */
+    private fun checkFill(): Float = when {
+        !checking -> if (checkLabel.startsWith("إنت")) 1f else 0f
+        answerAt == 0L -> min(.8f, (now - checkAt) / 4000f)
+        else -> answerFrom + (1 - answerFrom) * min(1f, (now - answerAt) / 1500f)
+    }
 
     private fun readNotes(): List<Pair<String, String>>? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -260,15 +265,16 @@ class IntroView(context: Context) : View(context) {
         art.draw(c, current, pages[min(current, pages.size - 1)].color, time, step, w / 2,
             artTop + (artEnd - artTop) * .5f, artW, artH,
             if (changed == 0L) age - 1.35f else max(0f, (time - changed - PixelScene.TRANSITION) / 1000f), smooth((age - 1.35f) / .6f), finger)
-        // التدرج اللي تحت بلون الصفحة، ويتحول مع تناثر البيكسلات
-        val fade = smooth((time - changed) / PixelScene.TRANSITION.toFloat())
-        val tone = deep(if (changed == 0L) themeColor(current) else blend(themeColor(prev), themeColor(current), fade))
-        val tintTop = art.floorY + 4
+        // فيد أسود: الرسمة فوق، والكلام كله على أسود
+        val tintTop = art.floorY - 8
         paint.style = Paint.Style.FILL; paint.color = Color.BLACK
-        paint.shader = LinearGradient(0f, tintTop, 0f, h, intArrayOf(alpha(tone, 0f), alpha(tone, .88f), tone),
-            floatArrayOf(0f, .38f, 1f), Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, tintTop, 0f, tintTop + 56, intArrayOf(0, 0xD0000000.toInt(), Color.BLACK),
+            floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
         paint.alpha = (light * 255).toInt()
         c.drawRect(0f, tintTop, w, h, paint)
+        // وفيد خفيف فوق علشان الساعة وزرار تخطي يبانوا
+        paint.shader = LinearGradient(0f, 0f, 0f, 96f, 0xA0000000.toInt(), 0, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, 96f, paint)
         paint.shader = null
 
         val since = if (changed == 0L) age - 1.55f else (time - changed) / 1000f
@@ -345,7 +351,7 @@ class IntroView(context: Context) : View(context) {
         c.restore()
         val reading = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
         val ready = if (changed == 0L) age > 1.35f else time - changed > PixelScene.TRANSITION
-        if (!done && !held && !reading && ready && i < pages.size - 1) {
+        if (!done && !held && !art.busy && !reading && ready && i < pages.size - 1) {
             progress = min(1f, progress + step / 60f / art.duration(i))
             if (progress >= 1 && i < pages.size - 1) go(i + 1)
         }
@@ -441,7 +447,7 @@ class IntroView(context: Context) : View(context) {
             paint.color = alpha(Color.WHITE, enter * (if (k == i) .08f else .25f))
             c.drawRoundRect(r, ph / 2, ph / 2, paint)
             if (k == i) {
-                c.save(); c.clipRect(r.right - r.width() * progress, r.top, r.right, r.bottom)
+                c.save(); c.clipRect(r.right - r.width() * (if (i == pages.size - 1) checkFill() else progress), r.top, r.right, r.bottom)
                 paint.color = alpha(color, .85f * enter); c.drawRoundRect(r, ph / 2, ph / 2, paint); c.restore()
                 semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
                 semi.color = alpha(Color.WHITE, enter * ((o - .5f) * 2))
@@ -469,8 +475,10 @@ class IntroView(context: Context) : View(context) {
     private fun doneButton(c: Canvas, time: Long, barY: Float) {
         val a = ease((time - changed) / 700f)
         val r = RectF(24f, barY - 26, w - 24, barY + 26)
-        paint.shader = null; paint.color = alpha(themeColor(pages.size), .85f * a)
+        paint.shader = null; paint.color = alpha(themeColor(pages.size), .4f * a)
         c.drawRoundRect(r, 26f, 26f, paint)
+        c.save(); c.clipRect(r.right - r.width() * (if (checking) checkFill() else 1f), r.top, r.right, r.bottom)
+        paint.color = alpha(themeColor(pages.size), .85f * a); c.drawRoundRect(r, 26f, 26f, paint); c.restore()
         semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)
         c.drawText(checkLabel, r.centerX(), barY + 5, semi)
@@ -514,8 +522,9 @@ class IntroView(context: Context) : View(context) {
         val x = e.x / d; val y = e.y / d
         val controls = h - (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d - 92
         when (e.action) {
-            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; held = true; if (y < artBottom && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime } }
+            MotionEvent.ACTION_DOWN -> { ripX = x; ripY = y; if (y > controls && y < controls + 66) ripAt = SystemClock.uptimeMillis(); downX = x; downY = y; downAt = e.eventTime; travel = 0f; moveX = x; moveY = y; held = true; if (y < artBottom && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime } }
             MotionEvent.ACTION_MOVE -> if (finger != null) {
+                travel += hypot(x - moveX, y - moveY); moveX = x; moveY = y
                 finger = PointF(x, y)
                 // اهتزاز خفيف متكرر طول ما الصباع بيزق البيكسلات
                 if (e.eventTime - buzzAt > 70) { buzzAt = e.eventTime; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
@@ -530,7 +539,7 @@ class IntroView(context: Context) : View(context) {
                     return true
                 }
                 if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
-                else if (abs(dx) > 40 && abs(dx) > abs(dy)) go(i + if (dx > 0) 1 else -1)
+                else if (abs(dx) > 40 && abs(dx) > abs(dy) && travel < abs(dx) * 1.6f) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()
                     if (i < pages.size - 1) go(i + 1) else check()
