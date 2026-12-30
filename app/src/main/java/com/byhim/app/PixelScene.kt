@@ -5,7 +5,7 @@ import android.graphics.*
 import kotlin.math.*
 
 private const val S = 64
-private const val N = 32
+private const val N = 48
 
 /** مشاهد المقدمة: فريمات بيكسل جاهزة بتتقدّم لوحدها، وبتتفك وتتجمع بين الصفحات. */
 class PixelScene(private val res: Resources) {
@@ -19,7 +19,9 @@ class PixelScene(private val res: Resources) {
     private var page = -1; private var oldCount = 0; private var oldCell = 0f
     private var left = 0f; private var top = 0f; private var cell = 0f
     private var born = 0L; private var changed = -10000L
-    private var lookUntil = 0L; private var side = 1; private var jumpAt = -10000L
+    private var lookUntil = 0L; private var side = 1; private var wind = 0f; private var waveUntil = 0L; private var touching = false
+    private var oldPage = -1
+    private val backs = HashMap<Int, Bitmap>(); private val dst = RectF(); private val bgPaint = Paint() private var jumpAt = -10000L
 
     fun scatter(force: Float) { jumpAt = android.os.SystemClock.uptimeMillis() }
 
@@ -56,24 +58,99 @@ class PixelScene(private val res: Resources) {
         oldCell = cell
     }
 
+    private val airX = FloatArray(40); private val airY = FloatArray(40)
+    private val airVX = FloatArray(40); private val airVY = FloatArray(40)
+
+    /** تلج، ورق ورد، سحاب، فراشات ليل، وورق شجر: بتتحرك مع اتجاه الصباع وتهرب منه. */
+    private fun weather(canvas: Canvas, n: Int, time: Long, step: Float, w: Float, h: Float, shown: Float,
+                        finger: PointF?, moving: Boolean) {
+        val clock = if (moving) (time % 600_000) / 1000f else 0f
+        val dt = step.coerceAtMost(2f)
+        val count = if (n == 2) 6 else 34
+        for (k in 0 until count) {
+            val seed = k * .61803f % 1f
+            val fall = when (n) { 0 -> 22f + seed * 26; 1 -> 18f + seed * 20; 4 -> 26f + seed * 22; 3 -> 0f; else -> 0f }
+            val drift = when (n) { 2 -> 7f + seed * 6; 1 -> 12f; else -> 0f }
+            var x = (seed * 7.31f * w + clock * drift + sin(clock + k) * 9) % w
+            var y = (k * 53f % h + clock * fall) % h
+            if (n == 2) y = 60f + k * h * .09f
+            if (n == 3) y = h * .15f + k * 37f % (h * .75f) + sin(clock * 1.3f + k) * 12
+            x += airX[k]; y += airY[k]
+            if (finger != null) {
+                val dx = x - finger.x; val dy = y - finger.y
+                val d = hypot(dx, dy)
+                if (d < 80f && d > .1f) { val f = (1 - d / 80f) * 1.8f * dt; airVX[k] += dx / d * f; airVY[k] += dy / d * f }
+            }
+            airVX[k] = (airVX[k] + wind * .35f * dt - airX[k] * .012f * dt) * .9f
+            airVY[k] = (airVY[k] - airY[k] * .012f * dt) * .9f
+            airX[k] += airVX[k] * dt; airY[k] += airVY[k] * dt
+            paint.color = when (n) {
+                0 -> Color.WHITE
+                1 -> if (k % 2 == 0) 0xFFFFB7CE.toInt() else 0xFFFF8FB3.toInt()
+                2 -> 0xFFFFF6E8.toInt()
+                3 -> 0xFFFFE27A.toInt()
+                else -> if (k % 2 == 0) 0xFF8FD97C.toInt() else 0xFF2E8B57.toInt()
+            }
+            val glow = if (n == 3) .35f + .65f * abs(sin(clock * 2 + k)) else .9f
+            paint.alpha = (shown * glow * 255).toInt()
+            when (n) {
+                2 -> { canvas.drawRect(x, y + 6, x + 40, y + 14, paint); canvas.drawRect(x + 8, y, x + 28, y + 6, paint) }
+                0, 3 -> canvas.drawRect(x, y, x + 3 + k % 2, y + 3 + k % 2, paint)
+                else -> {
+                    val flip = if (sin(clock * 4 + k) > 0) 6f else 0f
+                    canvas.drawRect(x, y, x + 6, y + 4, paint)
+                    canvas.drawRect(x + flip - 2, y + 4, x + flip + 3, y + 7, paint)
+                }
+            }
+        }
+    }
+
+    /** الأرض والمنظر بنفس حجم بيكسل الشخصية، علشان يبقوا مشهد واحد. */
+    private fun scenery(canvas: Canvas, n: Int, time: Long, cx: Float, shown: Float) {
+        val ids = intArrayOf(R.drawable.bg_0, R.drawable.bg_1, R.drawable.bg_2, R.drawable.bg_3, R.drawable.bg_4)
+        fun put(k: Int, a: Float) {
+            val bmp = backs.getOrPut(k) { BitmapFactory.decodeResource(res, ids[k], BitmapFactory.Options().apply { inScaled = false }) }
+            val y = top + 63 * cell - 150 * cell
+            dst.set(cx - 36 * cell, y, cx + 36 * cell, y + 200 * cell)
+            bgPaint.alpha = (a * 255).toInt()
+            canvas.drawBitmap(bmp, null, dst, bgPaint)
+        }
+        val t = ((time - changed) / 700f).coerceIn(0f, 1f)
+        if (t < 1f && oldPage >= 0) put(oldPage.coerceAtMost(4), shown)
+        put(n, shown * t)
+    }
+
     fun draw(canvas: Canvas, n: Int, color: Int, time: Long, step: Float, cx: Float, cy: Float, width: Float, height: Float,
              since: Float, shown: Float, finger: PointF?) {
         if (shown <= 0f) return
         val moving = android.animation.ValueAnimator.areAnimatorsEnabled()
         if (born == 0L) born = time
         if (n != page) {
-            if (page >= 0) { keep(); changed = time }
+            if (page >= 0) { keep(); changed = time; oldPage = page }
             page = n
         }
+        wind += ((if (finger != null) (finger.x - cx) / width * 2f else 0f) - wind) * .08f
         val r = boundsOf(n)
-        cell = min(width / r.width(), height / (r.height() + 5))
+        // أكبر مقاس، والأرض ثابتة فوق النصوص بمسافة
+        cell = min((width + 16) / r.width(), height / (S - r.top + 2))
         left = cx - cell * r.exactCenterX()
-        top = cy - cell * (r.exactCenterY() - 2.5f)
+        top = cy + height / 2 - S * cell
+        scenery(canvas, n.coerceAtMost(4), time, cx, shown)
+        if (touching && finger == null) waveUntil = time + 1400
+        touching = finger != null
         if (finger != null) {
-            lookUntil = time + 1200; side = if (finger.x < cx) 1 else 2
+            lookUntil = time + 100
+            // يبص على اتجاه الصباع: شمال، يمين، فوق، تحت
+            val dx = finger.x - cx; val dy = finger.y - cy
+            side = if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 2) else (if (dy < 0) 3 else 4)
         }
         val frame = if (moving) (progress(since) * (N - 1)).roundToInt() else N - 1
-        val row = if (time < lookUntil) side else 0
+        val row = when {
+            time < lookUntil -> side
+            time < waveUntil -> 5 + (time / 180 % 2).toInt()
+            else -> 0
+        }
+        weather(canvas, n.coerceAtMost(4), time, step, cx * 2, cy + height / 2, shown, finger, moving)
         sheet(n).getPixels(grid, 0, S, frame * S, row * S, S, S)
 
         val enter = if (moving) ease((time - born) / 900f) else 1f
@@ -110,52 +187,23 @@ class PixelScene(private val res: Resources) {
                 if (e < .5f) c = old[from]
                 k++
             }
-            paint.color = c; paint.alpha = (shown * 255).toInt()
+            paint.color = c; paint.alpha = (shown * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + size, ry + size, paint)
         }
     }
 }
 
-/** خلفية ليل بيكسل بدرجات لون الصفحة: سما متدرجة على شرايط، قمر، نجوم، وجبال. */
+/** خلفية كل صفحة حسب لونها: تلج، ورد وقت الغروب، صبح، ليل، ورق أخضر. */
 object PixelBack {
-    fun make(w: Float, h: Float, color: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); val p = Paint()
-        val hsv = FloatArray(3).also { Color.colorToHSV(color, it) }
-        fun tone(s: Float, v: Float, turn: Float = 0f) = Color.HSVToColor(floatArrayOf((hsv[0] + turn + 360) % 360, s, v))
-        val u = max(3, (w / 96).toInt())
-        fun cell(x: Int, y: Int, color: Int, wide: Int = 1, tall: Int = 1) {
-            p.color = color
-            c.drawRect((x * u).toFloat(), (y * u).toFloat(), ((x + wide) * u).toFloat(), ((y + tall) * u).toFloat(), p)
+    fun make(res: Resources, w: Float, h: Float, color: Int): Bitmap {
+        val hue = FloatArray(3).also { Color.colorToHSV(color, it) }[0]
+        val id = when {
+            hue < 20f || hue > 290f -> R.drawable.bg_1
+            hue < 70f -> R.drawable.bg_2
+            hue < 175f -> R.drawable.bg_4
+            hue < 215f -> R.drawable.bg_0
+            else -> R.drawable.bg_3
         }
-        val cols = w.toInt() / u + 1; val rows = h.toInt() / u + 1
-        val ground = (rows * .6f).toInt()
-        val sky = intArrayOf(tone(.75f, .13f, 25f), tone(.75f, .18f, 18f), tone(.72f, .24f, 10f), tone(.68f, .31f), tone(.62f, .39f, -8f))
-        c.drawColor(Color.BLACK)
-        for (y in 0 until ground) {
-            val f = y / ground.toFloat() * (sky.size - 1)
-            val k = f.toInt()
-            for (x in 0 until cols) {
-                // تنقيط بين كل شريط والتاني
-                val next = f - k > .66f && (x + y) % 2 == 0
-                cell(x, y, sky[min(sky.size - 1, if (next) k + 1 else k)])
-            }
-        }
-        val r = java.util.Random(7)
-        repeat(70) { cell(r.nextInt(cols), r.nextInt(ground * 2 / 3), tone(.15f, if (it % 3 == 0) 1f else .6f)) }
-        val mx = cols - 17; val my = rows / 9
-        for (y in -7..7) for (x in -7..7) if (x * x + y * y <= 46 && (x + 4) * (x + 4) + (y + 2) * (y + 2) > 30) cell(mx + x, my + y, tone(.12f, 1f))
-        fun hills(base: Int, amp: Int, color: Int, seed: Float) {
-            for (x in 0 until cols) {
-                val t = base - (amp * abs(sin(x * .07f + seed)) + 3 * abs(sin(x * .23f + seed * 2))).toInt()
-                cell(x, t, color, 1, rows - t)
-            }
-        }
-        hills(ground - 6, 14, tone(.7f, .22f), 1f)
-        hills(ground + 2, 9, tone(.75f, .14f), 4f)
-        hills(ground + 8, 4, tone(.8f, .07f), 2f)
-        p.shader = LinearGradient(0f, h * .6f, 0f, h * .72f, 0, Color.BLACK, Shader.TileMode.CLAMP)
-        c.drawRect(0f, h * .6f, w, h, p)
-        return bmp
+        return BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false })
     }
 }

@@ -174,7 +174,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     /** فاتح ومنوّر من فوق، ولون الصفحة في النص، وأسود تحت الكلام. */
-    private fun back(color: Int): Bitmap { return PixelBack.make(w, h, color) }
+    private fun back(color: Int): Bitmap { return PixelBack.make(resources, w, h, color) }
     private fun oldBack(color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
