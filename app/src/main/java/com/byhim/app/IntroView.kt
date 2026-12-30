@@ -35,8 +35,8 @@ class IntroView(context: Context) : View(context) {
     }
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = PixelScene()
-    private val image = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val art = PixelScene(resources)
+    private val image = Paint()
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
     private var w = 0f; private var h = 0f; private var bottom = 0f
@@ -174,7 +174,8 @@ class IntroView(context: Context) : View(context) {
     }
 
     /** فاتح ومنوّر من فوق، ولون الصفحة في النص، وأسود تحت الكلام. */
-    private fun back(color: Int): Bitmap {
+    private fun back(color: Int): Bitmap { return PixelBack.make(w, h, color) }
+    private fun oldBack(color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
@@ -243,8 +244,8 @@ class IntroView(context: Context) : View(context) {
         c.drawBitmap(backs[i], null, screen, image)
 
         // الرسمة من تحت زرار "تخطي" بمسافة مريحة لحد قبل BY HIM بشوية
-        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 50
-        val artEnd = max(brandY - 18, artTop)
+        val artTop = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 68
+        val artEnd = max(brandY - 36, artTop + 1)
         // الشكل مربع ومتوسّط المساحة من غير مطّ
         val artW = w - 24
         val artH = artEnd - artTop
