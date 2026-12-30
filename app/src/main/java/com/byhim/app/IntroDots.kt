@@ -15,6 +15,7 @@ class IntroDots {
     private var count = 0; private var fromCount = 0; private var lastScene = -1
     private var oldFinger: PointF? = null
     private var shake = 0f
+    private val at = FloatArray(2)
     // مجموعة لكل (مقاس × لمعان) علشان آلاف الذرّات تترسم بسرعة
     private val groups = Array(9) { FloatArray(MAX * 2) }
     private val used = IntArray(9)
@@ -39,20 +40,13 @@ class IntroDots {
         shake *= .9f.pow(step)
         val tint = Color.rgb((Color.red(color) + 255 * 3) / 4, (Color.green(color) + 255 * 3) / 4, (Color.blue(color) + 255 * 3) / 4)
         used.fill(0)
+        val p = if (moving) art.progress(since - .9f) else 1f
         for (i in 0 until count) {
-            var lx = pts[i * 3]; var ly = pts[i * 3 + 1]
-            if (pts[i * 3 + 2] > 0) when (n) { // حركة كل صفحة
-                0 -> { val k = 1 + sin(clock * 2.4f) * .08f; lx *= k; ly = -11 + (ly + 11) * k }
-                1 -> { lx += sin(clock * 2f) * 1.5f; ly += cos(clock * 2f) * 1.5f }
-                2 -> { val a = sin(clock * 1.8f) * .35f; val dx = lx - 35; val dy = ly + 33
-                    lx = 35 + dx * cos(a) - dy * sin(a); ly = -33 + dx * sin(a) + dy * cos(a) }
-                3 -> ly += sin(clock * 2.4f) * 2.5f
-                4 -> lx *= 1 + sin(clock * 4) * .035f
-                else -> { val a = clock * .7f; val x = lx; lx = x * cos(a) - ly * sin(a); ly = x * sin(a) + ly * cos(a) }
-            }
+            val seed = (i * 73 % 101) / 101f
+            val seen = art.move(n, pts[i * 3 + 2].toInt(), p, seed, pts[i * 3] + 50, pts[i * 3 + 1] + 50, clock, at)
+            val lx = at[0] - 50; val ly = at[1] - 50
             var x = cx + lx * unit + sin(clock * 1.7f + i) * unit * .35f
             var y = cy + ly * unit + cos(clock * 1.4f + i * 2) * unit * .35f
-            val seed = (i * 73 % 101) / 101f
             val t = if (moving) ((since - seed * .2f) / 1.1f).coerceIn(0f, 1f) else 1f
             if (t < 1f) {
                 val j = if (fromCount > 0) i * 131 % fromCount else 0
@@ -81,6 +75,7 @@ class IntroDots {
             ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
             lastX[i] = x + ox[i]; lastY[i] = y + oy[i]
             val jitter = if (shake > .02f) sin(i * 3.7f + time * .05f) * shake * unit else 0f
+            if (!seen) continue
             val glow = ((sin(clock * 2.4f + i * .9f) + 1) * 1.49f).toInt().coerceIn(0, 2)
             val g = (i % 3) * 3 + glow
             groups[g][used[g]++] = lastX[i] + jitter; groups[g][used[g]++] = lastY[i] - jitter
