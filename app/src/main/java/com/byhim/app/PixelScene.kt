@@ -21,7 +21,8 @@ class PixelScene(private val res: Resources) {
     private var born = 0L; private var changed = -10000L
     private var lookUntil = 0L; private var side = 1; private var wind = 0f; private var waveUntil = 0L; private var touching = false
     private var oldPage = -1
-    private val backs = HashMap<Int, Bitmap>(); private val dst = RectF(); private val bgPaint = Paint() private var jumpAt = -10000L
+    private val backs = HashMap<Int, Bitmap>(); private val dst = RectF(); private val bgPaint = Paint()
+    private var jumpAt = -10000L
 
     fun scatter(force: Float) { jumpAt = android.os.SystemClock.uptimeMillis() }
 
@@ -66,15 +67,13 @@ class PixelScene(private val res: Resources) {
                         finger: PointF?, moving: Boolean) {
         val clock = if (moving) (time % 600_000) / 1000f else 0f
         val dt = step.coerceAtMost(2f)
-        val count = if (n == 2) 6 else 34
-        for (k in 0 until count) {
+        for (k in 0 until 34) {
             val seed = k * .61803f % 1f
-            val fall = when (n) { 0 -> 22f + seed * 26; 1 -> 18f + seed * 20; 4 -> 26f + seed * 22; 3 -> 0f; else -> 0f }
-            val drift = when (n) { 2 -> 7f + seed * 6; 1 -> 12f; else -> 0f }
+            val fall = when (n) { 0 -> -6f - seed * 8; 1 -> 18f + seed * 20; 3 -> 20f + seed * 18; 4 -> -20f - seed * 26; else -> 2f + seed * 4 }
+            val drift = when (n) { 1 -> 12f; 3 -> 16f; else -> 0f }
             var x = (seed * 7.31f * w + clock * drift + sin(clock + k) * 9) % w
             var y = (k * 53f % h + clock * fall) % h
-            if (n == 2) y = 60f + k * h * .09f
-            if (n == 3) y = h * .15f + k * 37f % (h * .75f) + sin(clock * 1.3f + k) * 12
+            if (y < 0f) y += h
             x += airX[k]; y += airY[k]
             if (finger != null) {
                 val dx = x - finger.x; val dy = y - finger.y
@@ -85,22 +84,21 @@ class PixelScene(private val res: Resources) {
             airVY[k] = (airVY[k] - airY[k] * .012f * dt) * .9f
             airX[k] += airVX[k] * dt; airY[k] += airVY[k] * dt
             paint.color = when (n) {
-                0 -> Color.WHITE
+                0 -> 0xFFFFE2A8.toInt()
                 1 -> if (k % 2 == 0) 0xFFFFB7CE.toInt() else 0xFFFF8FB3.toInt()
-                2 -> 0xFFFFF6E8.toInt()
-                3 -> 0xFFFFE27A.toInt()
-                else -> if (k % 2 == 0) 0xFF8FD97C.toInt() else 0xFF2E8B57.toInt()
+                2 -> if (k % 4 == 0) 0xFFFFE27A.toInt() else Color.WHITE
+                3 -> if (k % 2 == 0) 0xFFFFB067.toInt() else 0xFFE8663D.toInt()
+                else -> 0xFFE4FBFF.toInt()
             }
-            val glow = if (n == 3) .35f + .65f * abs(sin(clock * 2 + k)) else .9f
+            val glow = if (n == 0 || n == 2) .25f + .65f * abs(sin(clock * 2 + k)) else .85f
             paint.alpha = (shown * glow * 255).toInt()
-            when (n) {
-                2 -> { canvas.drawRect(x, y + 6, x + 40, y + 14, paint); canvas.drawRect(x + 8, y, x + 28, y + 6, paint) }
-                0, 3 -> canvas.drawRect(x, y, x + 3 + k % 2, y + 3 + k % 2, paint)
-                else -> {
-                    val flip = if (sin(clock * 4 + k) > 0) 6f else 0f
-                    canvas.drawRect(x, y, x + 6, y + 4, paint)
-                    canvas.drawRect(x + flip - 2, y + 4, x + flip + 3, y + 7, paint)
-                }
+            if (n == 1 || n == 3) {
+                val flip = if (sin(clock * 4 + k) > 0) 6f else 0f
+                canvas.drawRect(x, y, x + 6, y + 4, paint)
+                canvas.drawRect(x + flip - 2, y + 4, x + flip + 3, y + 7, paint)
+            } else {
+                val size = if (n == 4) 4f + k % 3 * 2 else 3f + k % 2
+                canvas.drawRect(x, y, x + size, y + size, paint)
             }
         }
     }
@@ -198,11 +196,11 @@ object PixelBack {
     fun make(res: Resources, w: Float, h: Float, color: Int): Bitmap {
         val hue = FloatArray(3).also { Color.colorToHSV(color, it) }[0]
         val id = when {
-            hue < 20f || hue > 290f -> R.drawable.bg_1
-            hue < 70f -> R.drawable.bg_2
-            hue < 175f -> R.drawable.bg_4
-            hue < 215f -> R.drawable.bg_0
-            else -> R.drawable.bg_3
+            hue > 290f -> R.drawable.bg_1
+            hue < 22f -> R.drawable.bg_3
+            hue < 70f -> R.drawable.bg_0
+            hue < 215f -> R.drawable.bg_4
+            else -> R.drawable.bg_2
         }
         return BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false })
     }
