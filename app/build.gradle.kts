@@ -80,3 +80,5 @@ dependencies {
     implementation("com.google.firebase:firebase-crashlytics")
     testImplementation("junit:junit:4.13.2")
 }
+
+apply(from = "icon.gradle.kts")

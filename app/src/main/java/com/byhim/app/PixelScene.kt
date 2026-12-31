@@ -21,7 +21,7 @@ class PixelScene(private val res: Resources) {
     private val dst = RectF(); private val bgPaint = Paint().apply { isFilterBitmap = false }
     private var jumpAt = -10000L
     private val skies = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>(); private var starAt = -10000L
-    private var clouds: Bitmap? = null
+    @Volatile private var clouds: Bitmap? = null
     private val dawn = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>()
 
     /** مشهد لكل صفحة، واللمسة ليها رد فعل حوالين الشخصية. */
@@ -97,11 +97,11 @@ class PixelScene(private val res: Resources) {
         // الشط: JIN ماشي، الموجة تجيب إزازة، ولما ترجع تكشف النسخة مكتوبة على الرمل
         fun beach(alpha: Float) {
             val bmp = dawn.getOrPut(R.drawable.beach) { BitmapFactory.decodeResource(res, R.drawable.beach, BitmapFactory.Options().apply { inScaled = false }) }
-            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 9 / 1000).toInt() else 119
-            val fr = if (raw < 120) raw.coerceAtLeast(0) else 96 + (raw - 96) % 24
+            val raw = if (android.animation.ValueAnimator.areAnimatorsEnabled()) ((time - beachAt) * 120 / 7000).toInt() else 119
+            val fr = if (raw < 120) raw.coerceAtLeast(0) else 96 + (raw - 120) % 24
             bgPaint.alpha = (alpha * 255).toInt()
             canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
-            if (raw >= 48) sandText(canvas, fr, px, alpha)
+            if (fr >= 48) sandText(canvas, fr, px, alpha)
             val jx = when {
                 fr < 34 -> -44f + (fr.coerceAtLeast(0) / 33f * 56).roundToInt()
                 fr < 72 -> 12f
@@ -117,6 +117,10 @@ class PixelScene(private val res: Resources) {
             val fr = if (android.animation.ValueAnimator.areAnimatorsEnabled()) (time / 140 % 16).toInt() else 0
             bgPaint.alpha = (alpha * 255).toInt()
             canvas.drawBitmap(bmp, Rect(fr * 180, 0, fr * 180 + 180, 320), dst, bgPaint)
+            val guy = art(R.drawable.guy_lamp)
+            posed(canvas, 0, time, dst.left + (24 + guy.width) * px, dst.top + (196 + guy.height * 2) * px, guy.height * 2 * px, alpha) {
+                soonGuy(canvas, 264f - 68 - if (fr % 16 < 8) 1 else 0, px, alpha)
+            }
             jin(canvas, R.drawable.jin_lamp, 112f, 186f - if ((fr + 8) % 16 < 8) 1 else 0, px, alpha)
             canvas.drawBitmap(soon, null, RectF(dst.left, dst.top + 96 * px, dst.right, dst.top + 176 * px), bgPaint)
         }
@@ -138,7 +142,11 @@ class PixelScene(private val res: Resources) {
             for (n in 0..3) sheet(n)
             for (id in intArrayOf(R.drawable.meadow_sky, R.drawable.meadow_clouds, R.drawable.meadow_tree, R.drawable.school,
                 R.drawable.petals, R.drawable.lake_night_sky, R.drawable.lake_day_sky, R.drawable.lake_night_land,
-                R.drawable.lake_day_land, R.drawable.beach, R.drawable.coming)) art(id).prepareToDraw()
+                R.drawable.lake_day_land, R.drawable.beach, R.drawable.coming, R.drawable.guy_lamp, R.drawable.bubble, R.drawable.jin_lamp, R.drawable.jin_sun,
+                R.drawable.lake_moon, R.drawable.lake_sun, R.drawable.score_30, R.drawable.score_100)) art(id).prepareToDraw()
+            val raw = BitmapFactory.Options().apply { inScaled = false }
+            skies.getOrPut(0) { BitmapFactory.decodeResource(res, R.drawable.sky_0, raw) }.prepareToDraw()
+            if (clouds == null) clouds = BitmapFactory.decodeResource(res, R.drawable.clouds_0, raw)
         }
     }
 
@@ -170,14 +178,104 @@ class PixelScene(private val res: Resources) {
                 tapAt = time
                 mood = if (taps >= 3) Mood.ANGRY else Mood.HAPPY
                 moodUntil = time + if (taps >= 3) 1600 else 900
-                onBuzz?.invoke()
             }
             pressAt = 0L
         }
         if (finger == null && time > moodUntil) mood = Mood.CALM
     }
 
+    private var arrived = 0L; private var forward = true; private var hold: PointF? = null
+    private val reactAt = longArrayOf(-10000L, -10000L)
+    private val reaction = intArrayOf(-1, -1)
+    // قلب، تعجب، سؤال، نغمة، نجمة، نوم، غضب، عرق، ضحكة، لمعة
+    private val emotes = arrayOf("0101011111111110111000100", "0010000100001000000000100", "0111000010001000000000100",
+        "0011000101001000110011000", "0010001110111110111001010", "1111100010001000100011111", "1101111011000001101111011",
+        "0010000100011101111101110", "0101001010000001000101110", "0010000100110110010000100")
+    private val emoteColors = intArrayOf(0xFFFF5C8A.toInt(), 0xFFFFD23F.toInt(), 0xFF7FD7FF.toInt(), 0xFFB99CFF.toInt(),
+        0xFFFFE27A.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF4655.toInt(), 0xFF5AB8FF.toInt(), 0xFFFFC27A.toInt(), 0xFFE4FBFF.toInt())
+
+    fun cancelTouch() { pressAt = 0L; mood = Mood.CALM; moodUntil = 0L; lookUntil = 0L; hold = null }
+
+    private var lines = -1; private var tapX = 0f
+    // أوضاع مرسومة من فريمات كل مشهد: كل ضغطة بتشغّل واحد
+    private val clips = arrayOf(
+        arrayOf(8..22, 24..36, 44..54, 56..66, 92..104, 108..119),
+        arrayOf(28..40, 42..54, 62..72, 74..84, 86..96, 98..108, 142..160),
+        arrayOf(2..18, 54..66, 88..95, 96..104, 132..140, 146..160, 166..179),
+        arrayOf(46..60, 62..72, 84..100, 110..126, 134..146))
+    /** ضغطة على المشهد: رد فعل جديد في كل مرة. */
+    fun tap(x: Float, y: Float) {
+        val time = android.os.SystemClock.uptimeMillis()
+        if (page < 0 || time - arrived < 1500) return
+        tapX = x
+        // دفعة للبيكسلات اللي حوالين الضغطة، وبعدها الزنبرك يرجّعها
+        val radius = cell * 9
+        for (i in grid.indices) {
+            val dx = left + (i % S + .5f) * cell + ox[i] - x; val dy = top + (i / S + .5f) * cell + oy[i] - y
+            val d = hypot(dx, dy)
+            if (d < radius && d > .1f) { val f = (1 - d / radius) * cell * 2.2f; vx[i] += dx / d * f; vy[i] += dy / d * f }
+        }
+        val who = if ((page == 2 || page >= 5) && x > lastEyeX) 1 else 0
+        lines++
+        reaction[who] = (reaction[who] + 1 + (0..8).random()) % 10
+        reaction[1 - who] = -1; reactAt[1 - who] = -10000L
+        reactAt[who] = time
+    }
+
+    /** فقاعة فيها تلات نقط بيكسل بتتنطط. */
+    private fun bubble(canvas: Canvas, time: Long, x: Float, y: Float, width: Float, alpha: Float) {
+        val since = time - maxOf(reactAt[0], reactAt[1])
+        if (since > 1400 || lines < 0) return
+        val cx = x.coerceIn(36f, max(36f, width - 36f))
+        val pop = ease(since / 180f)
+        canvas.save(); canvas.scale(pop, pop, cx, y)
+        fun box(l: Float, t: Float, r: Float, b: Float, c: Int) {
+            paint.color = c; paint.alpha = (alpha * 255).toInt(); canvas.drawRect(l, t, r, b, paint)
+        }
+        val ink = 0xFF1C0E30.toInt()
+        box(cx - 24, y - 32, cx + 24, y, ink); box(cx - 28, y - 28, cx + 28, y - 4, ink)
+        box(cx - 24, y - 28, cx + 24, y - 4, Color.WHITE)
+        box(cx - 6, y, cx + 6, y + 4, ink); box(cx - 2, y + 4, cx + 2, y + 8, ink)
+        for (k in 0..2) {
+            val hop = max(0f, sin(since / 110f - k * 1.1f)) * 5
+            box(cx - 15 + k * 12, y - 19 - hop, cx - 9 + k * 12, y - 13 - hop, 0xFF2613BF.toInt())
+        }
+        canvas.restore()
+    }
+
+    private inline fun posed(canvas: Canvas, who: Int, time: Long, x: Float, feet: Float, size: Float, alpha: Float, body: () -> Unit) {
+        val u = (time - reactAt[who]) / 1100f
+        val kind = reaction[who]
+        canvas.save()
+        // وهو ماسك الشاشة الشخصية بتميل ناحية صباعه
+        hold?.let { canvas.rotate(((it.x - x) / size * 8f).coerceIn(-8f, 8f), x, feet) }
+        if (u in 0f..1f) {
+            val e = sin(u * PI.toFloat()); val turn = u * 2 * PI.toFloat()
+            when (kind) {
+                0 -> canvas.translate(0f, -e * size * .3f)
+                1 -> canvas.translate(0f, -abs(sin(turn)) * size * .18f)
+                2 -> canvas.translate(sin(u * 40) * size * .07f * e, 0f)
+                3 -> canvas.scale(1 + .3f * e, 1 - .3f * e, x, feet)
+                4 -> canvas.scale(1 - .2f * e, 1 + .25f * e, x, feet)
+                5 -> canvas.scale(cos(turn), 1f, x, feet)
+                6 -> { canvas.translate(0f, -e * size * .4f); canvas.rotate(360 * ease(u), x, feet - size / 2) }
+                7 -> canvas.rotate(sin(turn * 2) * 18 * e, x, feet)
+                8 -> canvas.scale(1 + .3f * e, 1 + .3f * e, x, feet)
+                else -> canvas.translate(sin(turn * 2) * size * .15f, -abs(sin(turn * 4)) * size * .08f)
+            }
+        }
+        body()
+        canvas.restore()
+    }
+
     private fun jin(canvas: Canvas, id: Int, x: Float, y: Float, px: Float, alpha: Float) {
+        val who = if (page >= 5) 1 else 0
+        posed(canvas, who, android.os.SystemClock.uptimeMillis(), dst.left + (x + 20) * px, dst.top + (y + 78) * px, 78 * px, alpha) {
+            jinBody(canvas, id, x, y, px, alpha)
+        }
+    }
+
+    private fun jinBody(canvas: Canvas, id: Int, x: Float, y: Float, px: Float, alpha: Float) {
         val time = android.os.SystemClock.uptimeMillis()
         val shake = if (mood == Mood.ANGRY) (if (time / 60 % 2 == 0L) 1f else -1f) else if (mood == Mood.DIZZY) sin(time / 90f) * 3 else 0f
         val hop = if (mood == Mood.HAPPY) abs(sin((moodUntil - time) / 140f)) * 10 else 0f
@@ -255,6 +353,42 @@ class PixelScene(private val res: Resources) {
         }
     }
     private var lastEyeX = 0f
+    /** عيون مفتوحة رايحة ناحية الصباع. اللي قاعد بضهره بيلف وشه. */
+    private fun lookAtFinger(n: Int) {
+        fun put(x: Int, y: Int, c: Int) { if (x in 0 until S && y in 0 until S) grid[y * S + x] = c }
+        val ink = 0xFF1C0E30.toInt()
+        val left1 = if (n == 0) 22 else 30
+        val right1 = if (n == 0) 27 else 35
+        val eyeY = when (n) { 0 -> 39; 1 -> 40; else -> 38 }
+        if (n == 3) {
+            for (x in 27..38) for (y in 35..42) put(x, y, 0xFFFDD3AE.toInt())
+            put(32, 41, ink); put(33, 41, ink)
+        }
+        val skin = if (n == 3) 0xFFFDD3AE.toInt() else grid[(eyeY + 2) * S + left1]
+        val lx = ((((lastX - left) / cell) - (left1 + right1) / 2f) / 6f).roundToInt().coerceIn(-1, 1)
+        val ly = ((((lastY - top) / cell) - eyeY) / 6f).roundToInt().coerceIn(-1, 1)
+        for (ex in intArrayOf(left1, right1)) {
+            if (n != 3) put(ex, eyeY, skin)
+            for (i in 0..1) for (j in 0..1) put(ex + lx + i, eyeY - 1 + ly + j, ink)
+        }
+    }
+
+    /** صفحة "قريبًا": الشخصية كمان بتبص. */
+    private fun soonGuy(canvas: Canvas, y: Float, px: Float, alpha: Float) {
+        val bmp = art(R.drawable.guy_lamp)
+        val u = 2 * px
+        val l = dst.left + 24 * px; val t = dst.top + y * px
+        bgPaint.alpha = (alpha * 255).toInt()
+        canvas.drawBitmap(bmp, null, RectF(l, t, l + bmp.width * u, t + bmp.height * u), bgPaint)
+        if (mood == Mood.CALM) return
+        val dx = ((lastX - (l + 11 * u)) / (30 * px)).roundToInt().coerceIn(-1, 1)
+        val dy = ((lastY - (t + 9 * u)) / (30 * px)).roundToInt().coerceIn(-1, 1)
+        fun box(x: Int, yy: Int, w: Int, h: Int, c: Int) {
+            paint.color = c; paint.alpha = (alpha * 255).toInt()
+            canvas.drawRect(l + x * u, t + yy * u, l + (x + w) * u, t + (yy + h) * u, paint)
+        }
+        for (ex in intArrayOf(9, 14)) { box(ex, 9, 1, 1, 0xFFFFD9AE.toInt()); box(ex + dx, 8 + dy, 2, 2, 0xFF1C0E30.toInt()) }
+    }
 
     private val soon: Bitmap by lazy {
         Bitmap.createBitmap(180, 80, Bitmap.Config.ARGB_8888).also { b ->
@@ -387,10 +521,28 @@ class PixelScene(private val res: Resources) {
     }
 
     /** المكتبة: القصة بتتعرض مرة واحدة لقدّام، وبعدها لوب القراءة. */
-    private fun libraryFrame(seconds: Float, count: Int): Int {
-        val f = (max(0f, seconds) * 9f).toInt()
-        val loop = 18
-        return if (f < count) f else count - loop + (f - count) % loop
+    private class Part(val from: Int, val to: Int, val seconds: Float)
+
+    /** قصة كل صفحة: من فريم لفريم في مدة محددة. الصفحتين الأولانيين كل الفريمات في ٧ ثواني. */
+    private fun board(n: Int): List<Part> = when (n) {
+        // المحادثة: يكلمه ويرد، وبعدين ما يردش، "هسأل Claude أحسن"، السكينة والخضّة، وخلاص
+        2 -> listOf(Part(0, 100, 5.5f), Part(100, 128, 2.5f), Part(128, 144, 1.5f))
+        // المستوى: النتيجة على القمر، ينزعج، مذاكرة والشمس والقمر بيلفوا، ١٠٠٪، ينام ويحلم إنه بيضرب JIN
+        3 -> listOf(Part(36, 48, .7f), Part(48, 72, 1.8f), Part(72, 150, 2.1f), Part(150, 168, .8f),
+            Part(168, 192, .9f), Part(192, 228, 2.7f))
+        else -> listOf(Part(0, sheet(n).width / S, 7f))
+    }
+
+    private fun libraryFrame(n: Int, seconds: Float, count: Int): Int {
+        var t = max(0f, seconds)
+        val parts = board(n)
+        for (p in parts) {
+            if (t < p.seconds) return (p.from + (t / p.seconds * (p.to - p.from)).toInt()).coerceAtMost(min(p.to, count) - 1)
+            t -= p.seconds
+        }
+        val end = min(parts.last().to, count)
+        val loop = if (n == 2) 8 else 18
+        return end - loop + (t * 9f).toInt() % loop
     }
 
     private fun ease(v: Float) = v.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
@@ -461,20 +613,21 @@ class PixelScene(private val res: Resources) {
         return IntArray(cols * rows).also { bmp.getPixels(it, 0, cols, 0, 0, cols, rows); bmp.recycle() }
     }
 
-    /** البيكسلات تتناثر من الصفحة القديمة وتتلمّ تكوّن الجديدة. */
-    private fun scatterPixels(canvas: Canvas, a: IntArray, b: IntArray, t: Float, shown: Float) {
+    /** موجة بيكسلات مايلة: القديم يصغر، مربع بلون الصفحة ينوّر، والجديد يكبر مكانه. */
+    private fun scatterPixels(canvas: Canvas, a: IntArray, b: IntArray, t: Float, shown: Float, tint: Int) {
         for (i in a.indices) {
-            val h1 = (i * 37 % 101) / 101f; val h2 = (i * 53 % 97) / 97f
-            val start = (i / cols).toFloat() / rows * .4f + h1 * .15f
-            val e = ease((t - start) / .45f)
-            val c = if (e < .5f) a[i] else b[i]
+            val col = i % cols; val row = i / cols
+            val across = (if (forward) col else cols - 1 - col) / cols.toFloat()
+            val start = across * .4f + row / rows.toFloat() * .2f + (i * 37 % 101) / 101f * .06f
+            val e = ((t - start) / .32f).coerceIn(0f, 1f)
+            val fresh = e >= .5f
+            val size = block * ease(abs(e - .5f) * 2).coerceAtLeast(.25f)
+            val c = if (e > .3f && e < .7f) tint else if (fresh) b[i] else a[i]
             if (c ushr 24 == 0) continue
-            val wave = if (e <= 0f || e >= 1f) 0f else sin(e * PI.toFloat())
-            val x = (i % cols) * block + (h2 - .5f) * block * 2.4f * wave
-            val y = (i / cols) * block - (.4f + h1) * block * 1.6f * wave
-            val inset = block * .3f * wave
+            val pad = (block - size) / 2
+            val x = col * block + pad; val y = row * block + pad
             paint.color = c; paint.alpha = (shown * (c ushr 24)).toInt()
-            canvas.drawRect(x + inset, y + inset, x + block - inset, y + block - inset, paint)
+            canvas.drawRect(x, y, x + size, y + size, paint)
         }
     }
 
@@ -487,32 +640,40 @@ class PixelScene(private val res: Resources) {
             lastFrame = -1
             from = null; to = null
             // الصورة القديمة بتتاخد قبل ما المقاسات تتغير
+            arrived = time; forward = n > page
+            lines = -1; reactAt.fill(-10000L)
             if (page >= 0 && moving && cols > 0) { from = snapshot(page, time, cx * 2, lastSeconds); changed = time }
             starAt = -10000L
             paused = 0L; slapAt = -10000L; mood = Mood.CALM; moodUntil = 0L; pressAt = 0L
             if (n == 4) beachAt = time + if (from != null) TRANSITION else 0L
             page = n
         }
+        // الشخصيات مبتتفاعلش غير بعد ما الصفحة توصل بثانية ونص
+        @Suppress("NAME_SHADOWING") val finger = finger?.takeIf { time - arrived >= 1500 }
+        hold = finger
         val delta = if (frameAt == 0L) 0L else (time - frameAt).coerceIn(0L, 50L)
         frameAt = time
         gesture(time, finger)
-        if (n == 2 && finger != null && time - slapAt > 2100) { slapAt = time; slapHit = false }
+        if (n == 2 && mood == Mood.DIZZY && time - slapAt > 2100) { slapAt = time; slapHit = false }
         val slapping = n == 2 && time - slapAt < 1900
-        busy = slapping || (n >= 4 && mood != Mood.CALM)
-        if (busy) { if (n == 2) paused += delta else beachAt += delta }
+        busy = slapping || (if (n >= 4) mood != Mood.CALM else time < lookUntil || finger != null)
+        // القصة مكمّلة وانت لامس الشاشة، علشان المشهد يفضل حي
         lastEyeX = cx
         wind += ((if (finger != null) (finger.x - cx) / width * 2f else 0f) - wind) * .08f
         val r = boundsOf(n.coerceAtMost(3))
         // أكبر مقاس، والأرض ثابتة فوق النصوص بمسافة
-        cell = min((width + 16) / r.width(), height / (S - r.top + 2))
-        val floor = snap(cy + height / 2 - cell)
-        // بيكسل الشخصية = ٢ بيكسل من المشهد بالظبط (أو ١ لو المساحة ضيقة)
-        val unit = scenePx(cx * 2, floor)
-        cell = if ((64 - r.top + 2) * unit * 2 <= height) unit * 2 else unit
+        // الأرض ومقاس البيكسل ثابتين في كل الصفحات، علشان الرسمة متطلعش وتنزل
+        val unit = scenePx(cx * 2, snap(cy + height / 2))
+        val floor = snap(cy + height / 2 - unit * 2)
+        cell = if (50 * unit * 2 <= height) unit * 2 else unit
         left = snap(cx - cell * r.exactCenterX())
         top = floor - 63 * cell
         floorY = top + 63 * cell
-        lastSeconds = if (moving) since else 60f
+        lastSeconds = when {
+            !moving -> 60f
+            n < 4 -> libraryFrame(n, since - paused / 1000f, sheet(n).width / S) / 9f
+            else -> since
+        }
         val px = scenePx(cx * 2, floorY)
         val t = (time - changed) / TRANSITION.toFloat()
         val changing = from != null && t < 1f
@@ -520,57 +681,69 @@ class PixelScene(private val res: Resources) {
         val real = if (changing) shown * ((t - .8f) / .2f).coerceIn(0f, 1f) else shown
         if (!changing) {
             from = null; to = null
-            block = 6 * px
+            block = 5 * px
             cols = ceil(cx * 2 / block).toInt(); rows = ceil((floorY + 58 * px) / block).toInt()
             pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, shown, lastSeconds)
+        }
+        // اهتزازة لما علامة التعجب تظهر على الشط
+        if (n == 4 && moving) {
+            val frame = ((time - beachAt) * 120 / 7000).toInt()
+            if (lastFrame in 0..71 && frame >= 72) onBuzz?.invoke()
+            lastFrame = frame.coerceAtLeast(0)
         }
         if (n >= 4) grid.fill(0) // الشط مرسوم كامل، مفيش شخصية فوقيه
         if (touching && finger == null) starAt = time
         if (touching && finger == null) waveUntil = time + 1400
         touching = finger != null
         if (finger != null) {
-            lookUntil = time + 100
+            lookUntil = time + 900
             // يبص على اتجاه الصباع: شمال، يمين، فوق، تحت
             val dx = finger.x - cx; val dy = finger.y - cy
             side = if (abs(dx) > abs(dy)) (if (dx < 0) 1 else 2) else (if (dy < 0) 3 else 4)
         }
         if (n < 4) {
         val count = sheet(n).width / S
-        val frame = when {
+        val pressed = time - reactAt.max()
+        val list = clips[n]
+        val clip = list[lines.coerceAtLeast(0) % list.size]
+        val asleep = n == 3 && lastFrame >= 168
+        val acting = moving && lines >= 0 && pressed < 1400 && !asleep && !slapping
+        var frame = when {
             !moving -> count - 1
-            n <= 3 -> libraryFrame(since - paused / 1000f, count)
+            n <= 3 -> libraryFrame(n, since - paused / 1000f, count)
             else -> (progress(since) * (count - 1)).roundToInt()
         }
-        if (moving && n <= 2 && frame != lastFrame) {
-            val cues = when (n) { 0 -> intArrayOf(50, 60); 1 -> intArrayOf(24, 69); else -> intArrayOf(128, 144) }
+        if (moving && !acting && frame != lastFrame) {
+            val cues = when (n) { 0 -> intArrayOf(50, 60); 1 -> intArrayOf(24, 69); 2 -> intArrayOf(128, 144); else -> intArrayOf(48, 152) }
             if (cues.any { lastFrame < it && frame >= it && lastFrame >= 0 }) onBuzz?.invoke()
         }
-        lastFrame = frame
-        val row = when {
-            time < lookUntil -> side
-            time < waveUntil -> 5 + (time / 180 % 2).toInt()
-            else -> 0
-        }
+        if (!acting) lastFrame = frame
+        else frame = (clip.first + (pressed / 1400f * (clip.last - clip.first)).toInt()).coerceIn(0, count - 1)
+        val looking = time < lookUntil && !slapping
         if (slapping) slap(time, finger)
-        else sheet(n).getPixels(grid, 0, S, frame * S, (if (n == 2) 0 else row) * S, S, S)
+        else sheet(n).getPixels(grid, 0, S, frame * S, 0, S, S)
         reflect(n, px, snap(cx - 90 * px))
         }
         if (changing) {
             val old = from!!
             canvas.drawColor(0xFF0E0A18.toInt())
             val next = to ?: snapshot(n, time, cx * 2, 0f).also { to = it }
-            scatterPixels(canvas, old, next, t, shown)
+            scatterPixels(canvas, old, next, t, shown, color)
             if (real <= 0f) return
             pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, real, lastSeconds)
         }
-        if (n >= 4) return
+        if (n >= 4) {
+            bubble(canvas, time, tapX, floorY - 110 * px, cx * 2, shown)
+            return
+        }
 
         val enter = if (moving) ease((time - born) / 900f) else 1f
         val hop = (time - jumpAt) / 500f
         val float = if (!moving) 0f else 0f -
-            (if (hop in 0f..1f) sin(hop * PI.toFloat()) * cell * 3 else 0f) - (1 - enter) * cell * 26
+            (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
         val radius = cell * 7
+        // البيكسلات بتهرب من الصباع وترجع مكانها بزنبرك
         for (i in grid.indices) {
             var rx = left + (i % S) * cell; var ry = top + (i / S) * cell + float
             if (finger != null) {
@@ -580,18 +753,21 @@ class PixelScene(private val res: Resources) {
             }
             vx[i] = (vx[i] - ox[i] * .14f * dt) * .76f; vy[i] = (vy[i] - oy[i] * .14f * dt) * .76f
             ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
-            var c = litColor[i]
+            val c = litColor[i]
             if (c ushr 24 == 0) continue
             rx += ox[i]; ry += oy[i]
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
+        val mid = left + cell * (if (n != 2) r.exactCenterX() else if (reactAt[1] > reactAt[0]) 48f else 16f)
+        val sleeping = n == 3 && lastFrame >= 168
+        bubble(canvas, time, mid, floorY - cell * (if (sleeping) 22 else 64 - r.top) - 8, cx * 2, real)
     }
 
-    /** مدة حركة الصفحة بالثواني: كل الفريمات مرة واحدة (٩ في الثانية). */
-    fun duration(n: Int) = sheet(n.coerceIn(0, 3)).width / S / 9f
+    /** كل صفحة ليها نفس المدة. */
+    fun duration(n: Int) = board(n.coerceIn(0, 3)).sumOf { it.seconds.toDouble() }.toFloat()
 
-    companion object { const val TRANSITION = 700L }
+    companion object { const val TRANSITION = 900L }
 }
 
 /** خلفية كل صفحة حسب لونها: تلج، ورد وقت الغروب، صبح، ليل، ورق أخضر. */
