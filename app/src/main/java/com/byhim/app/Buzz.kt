@@ -12,5 +12,6 @@ object Buzz {
         if (vibrator.hasVibrator()) runCatching { vibrator.vibrate(effect) }
     }
     fun tap(context: Context) = play(context, VibrationEffect.createOneShot(40, VibrationEffect.DEFAULT_AMPLITUDE))
+    fun light(context: Context) = play(context, VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))
     fun done(context: Context) = play(context, VibrationEffect.createWaveform(longArrayOf(0, 90, 110, 160), -1))
 }

@@ -26,16 +26,35 @@ private val pages = listOf(
     Page("التحديثات", "هنا", "أول ما ينزل تحديث جديد هتلاقيه هنا.",
         0xFF2F9DB0.toInt()))
 
+// عدد الشَّرطات بين الحروف: غيّر الأرقام دي علشان تطوّل أو تقصّر
+private const val TITLE_STRETCH = 2
+private const val TEXT_STRETCH = 1
+private const val BUTTON_STRETCH = 3
+
+/** تطويل الكلام العربي (كـــلـــود): الشَّرطة بتتحط بس بين حرفين متوصلين. */
+private fun stretch(text: String, count: Int): String {
+    val joinsNext = "ئبتثجحخسشصضطظعغفقكلمنهي"
+    val joinsPrev = joinsNext + "آأؤإاةدذرزوى"
+    val out = StringBuilder()
+    for ((k, ch) in text.withIndex()) {
+        out.append(ch)
+        val next = text.getOrNull(k + 1) ?: continue
+        // "لا" حرف واحد، مينفعش يتفصل
+        if (ch in joinsNext && next in joinsPrev && !(ch == 'ل' && next in "آأإا")) repeat(count) { out.append('ـ') }
+    }
+    return out.toString()
+}
+
 /** كل الرسم بوحدة dp. التقيل (الخلفيات والأشكال والنص) بيتجهز مرة واحدة. */
 class IntroView(context: Context) : View(context) {
     private val d = resources.displayMetrics.density
     private val face = resources.getFont(R.font.handjet)
     private fun textPaint(weight: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = face; fontVariationSettings = "'wght' $weight"
+        typeface = face; fontVariationSettings = "'wght' $weight"; textScaleX = 1.1f
     }
     private val regular = textPaint(400); private val semi = textPaint(600); private val bold = textPaint(700)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val art = PixelScene(resources).also { it.onBuzz = { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }
+    private val art = PixelScene(resources).also { it.onBuzz = { Buzz.light(context) } }
     private val image = Paint()
     private var backs = emptyList<Bitmap>()
     private var layouts = emptyList<Pair<TextPaint, StaticLayout>>()
@@ -164,6 +183,9 @@ class IntroView(context: Context) : View(context) {
 
     override fun onWindowFocusChanged(focused: Boolean) {
         super.onWindowFocusChanged(focused)
+        @Suppress("DEPRECATION")
+        if (focused) systemUiVisibility = SYSTEM_UI_FLAG_FULLSCREEN or SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         if (focused) { notes = readNotes(); describe(); invalidate() }
     }
 
@@ -183,12 +205,12 @@ class IntroView(context: Context) : View(context) {
     }
 
     private fun buildLayouts() {
-        descW = min(290f, w - 67).toInt().coerceAtLeast(1)
+        descW = (w - 57).toInt().coerceAtLeast(1)
         layouts = (0..pages.size).map { n ->
-            val body = if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
-                else pages[n].desc
+            val body = stretch(if (n == pages.size) "بنجهّزلك الباقي، استنّانا قريب."
+                else pages[n].desc, TEXT_STRETCH)
             val tp = textPaint(400).apply {
-                textSize = 19f
+                textSize = 21f
                 this.color = Color.WHITE
                 val tint = themeColor(n)
                 shader = LinearGradient(descW.toFloat(), 0f, 0f, 56f,
@@ -246,6 +268,9 @@ class IntroView(context: Context) : View(context) {
         last = time
         val age = (time - born) / 1000f
         val page = pages[i]
+        // الشاشة تفضل منورة لحد ما الانترو تخلص، وبعدها ترجع لمدة الموبايل
+        val awake = !done && i < pages.size - 1
+        if (keepScreenOn != awake) keepScreenOn = awake
         bottom = (rootWindowInsets?.systemWindowInsetBottom ?: 0) / d
         c.drawColor(Color.BLACK)
         c.save(); c.scale(d, d)
@@ -259,7 +284,7 @@ class IntroView(context: Context) : View(context) {
         cardBottom = barY - 40
         val descTop = barY - 61 - lift
         val titleY = descTop - 16
-        val brandY = titleY - 62
+        val brandY = titleY - 68
         cardTop = brandY - 24
         val right = w - 43
 
@@ -302,12 +327,12 @@ class IntroView(context: Context) : View(context) {
         glow(c, w * .1f, h * .95f, w * .65f, pages[i].color, light)
         val enter = ease((age - 1.5f) / .7f)
         if (!held) cardDx += (0f - cardDx) * (1 - .7f.pow(step))
-        accent(c, brandY, titleY - 44, descTop + lift, pages[i].color, enter)
+        accent(c, brandY, titleY - 48, descTop + lift, pages[i].color, enter)
 
         // BY HIM: يبدأ في النص وبعدين يروح على محاذاة العنوان
-        semi.textSize = 40f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
+        semi.textSize = 44f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
         val word = "BY HIM"
-        val gap = 40 * .24f
+        val gap = 44 * .36f
         val widths = letters ?: FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }.also { letters = it }
         val total = widths.sum() - gap
         val move = smooth((age - .85f) / .8f)
@@ -365,10 +390,10 @@ class IntroView(context: Context) : View(context) {
 
     private fun title(c: Canvas, n: Int, y: Float, right: Float, since: Float, leaving: Boolean) {
         val t = if (leaving) 1 - smooth(since / .2f) else ease(since / .35f)
-        val a = titleA(n) + " "; val b = titleB(n)
+        val a = stretch(titleA(n), TITLE_STRETCH) + " "; val b = stretch(titleB(n), TITLE_STRETCH)
         val color = pages[min(n, pages.size - 1)].color
-        bold.shader = null; bold.textAlign = Paint.Align.RIGHT; bold.textSize = 44f
-        bold.textSize = 44f * min(1f, (right - 24) / bold.measureText(a + b))
+        bold.shader = null; bold.textAlign = Paint.Align.RIGHT; bold.textSize = 48f
+        bold.textSize = 48f * min(1f, (right - 24) / bold.measureText(a + b))
         bold.color = alpha(Color.WHITE, t)
         c.drawText(a, right, y, bold)
         bold.color = alpha(color, t)
@@ -377,14 +402,23 @@ class IntroView(context: Context) : View(context) {
         bold.clearShadowLayer()
     }
 
+    /** عمود مربعات بيكسل، ونبضة نور بتنزل فيه. */
     private fun accent(c: Canvas, brandY: Float, top: Float, end: Float, color: Int, a: Float) {
-        paint.style = Paint.Style.FILL; paint.shader = null; paint.color = alpha(color, a)
-        c.drawRoundRect(w - 29, brandY - 14, w - 23, brandY + 2, 3f, 3f, paint)
-        paint.color = Color.BLACK; paint.alpha = (a * 255).toInt()
-        paint.shader = LinearGradient(0f, top, 0f, end, intArrayOf(alpha(color, 0f), color, Color.WHITE, color, alpha(color, 0f)),
-            null, Shader.TileMode.CLAMP)
-        c.drawRoundRect(w - 29, top, w - 23, end, 3f, 3f, paint)
-        paint.shader = null
+        paint.style = Paint.Style.FILL; paint.shader = null
+        val x = w - 26
+        fun square(y: Float, size: Float, tint: Int, alpha: Float) {
+            paint.color = alpha(tint, alpha)
+            c.drawRect(x - size / 2, y - size / 2, x + size / 2, y + size / 2, paint)
+        }
+        // معيّن بيكسل جنب BY HIM
+        for (row in -2..2) for (col in -2..2) if (abs(row) + abs(col) <= 2)
+            square(brandY - 6 + row * 3.5f, 3.5f, if (row == 0 && col == 0) Color.WHITE else color, a)
+        val t = now / 1600f % 1f
+        val count = ((end - top) / 10).toInt().coerceAtLeast(1)
+        for (k in 0 until (count * a).toInt()) {
+            val near = max(0f, 1 - abs(k / count.toFloat() - (t * 1.4f - .2f)) * 5)
+            square(top + k * 10 + 4, 4 + 4 * near, mix(color, 1 - near), a * (.35f + .65f * near))
+        }
     }
 
     private fun body(c: Canvas, n: Int, top: Float, since: Float, leaving: Boolean) {
@@ -525,10 +559,10 @@ class IntroView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         val show = enter * ((g - .75f) / .25f).coerceIn(0f, 1f)
         if (show > 0f) {
-            val label = if (last) checkLabel else "التالي"
+            val label = if (last) checkLabel else stretch("التالي", BUTTON_STRETCH)
             val arrow = if (last) 0f else 32f
-            bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 28f
-            bold.textSize = 28f * min(1f, max(1f, r.width() - 24 - arrow) / bold.measureText(label))
+            bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 30f
+            bold.textSize = 30f * min(1f, max(1f, r.width() - 24 - arrow) / bold.measureText(label))
             val cx = r.centerX() + arrow / 2
             val tip = cx - bold.measureText(label) / 2 - 32 - 3 * sin(time / 220f)
             val front = r.right - r.width() * fill
@@ -565,23 +599,28 @@ class IntroView(context: Context) : View(context) {
         ripple(c, r, time)
     }
 
-    private val frost = Glass()
     private val skip = RectF()
 
+    /** زر التخطي بنفس شكل بيكسل زر التالي. */
     private fun glass(c: Canvas, a: Float) {
-        val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 12
-        skip.set(20f, top, 92f, top + 34)
+        val top = max((rootWindowInsets?.systemWindowInsetTop ?: 0) / d, 28f) + 8
+        skip.set(20f, top, 110f, top + 40)
         if (a <= 0f) return
-        frost.draw(c, skip, a) { m ->
-            val cross = smooth((now - changed) / 600f)
-            image.alpha = 255
-            if (cross < 1 && old != i) m.drawBitmap(backs[old], null, screen, image)
-            image.alpha = ((if (old != i) cross else 1f) * 255).toInt()
-            m.drawBitmap(backs[i], null, screen, image)
-        }
-        semi.textSize = 13f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
+        val color = pages[i].color
+        paint.shader = null; paint.style = Paint.Style.FILL
+        paint.color = alpha(0xFF1B1B21.toInt(), .7f * a); c.drawPath(pixelShape(skip, 4f), paint)
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+        paint.color = alpha(mix(color, .7f), a); c.drawPath(shape, paint)
+        paint.style = Paint.Style.FILL
+        semi.textSize = 20f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
         semi.color = alpha(Color.WHITE, a)
-        c.drawText("تخطي", skip.centerX(), skip.centerY() + 4.5f, semi)
+        c.drawText("تخطي", skip.centerX() + 8, skip.centerY() + 6, semi)
+        // سهمين بيكسل
+        paint.color = alpha(Color.WHITE, a)
+        for (n in 0..1) for (k in -2..2) {
+            val px = skip.left + 14 + n * 9 + abs(k) * 3
+            c.drawRect(px, skip.centerY() + k * 3 - 1.5f, px + 3, skip.centerY() + k * 3 + 1.5f, paint)
+        }
     }
 
     private fun ripple(c: Canvas, r: RectF, now: Long) {
@@ -594,7 +633,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     /** بيحترم إعداد الاهتزاز في الموبايل. */
-    private fun buzz() { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+    private fun buzz() = Buzz.light(context)
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (born == 0L || now - born < 1700) return true

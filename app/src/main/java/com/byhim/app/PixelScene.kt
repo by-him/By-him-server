@@ -657,6 +657,12 @@ class PixelScene(private val res: Resources) {
             cols = ceil(cx * 2 / block).toInt(); rows = ceil((floorY + 58 * px) / block).toInt()
             pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, shown, lastSeconds)
         }
+        // اهتزازة لما علامة التعجب تظهر على الشط
+        if (n == 4 && moving) {
+            val frame = ((time - beachAt) * 120 / 7000).toInt()
+            if (lastFrame in 0..71 && frame >= 72) onBuzz?.invoke()
+            lastFrame = frame.coerceAtLeast(0)
+        }
         if (n >= 4) grid.fill(0) // الشط مرسوم كامل، مفيش شخصية فوقيه
         if (touching && finger == null) starAt = time
         if (touching && finger == null) waveUntil = time + 1400
@@ -674,8 +680,8 @@ class PixelScene(private val res: Resources) {
             n <= 3 -> libraryFrame(n, since - paused / 1000f, count)
             else -> (progress(since) * (count - 1)).roundToInt()
         }
-        if (moving && n <= 2 && frame != lastFrame) {
-            val cues = when (n) { 0 -> intArrayOf(50, 60); 1 -> intArrayOf(24, 69); else -> intArrayOf(128, 144) }
+        if (moving && n <= 3 && frame != lastFrame) {
+            val cues = when (n) { 0 -> intArrayOf(50, 60); 1 -> intArrayOf(24, 69); 2 -> intArrayOf(128, 144); else -> intArrayOf(48, 152) }
             if (cues.any { lastFrame < it && frame >= it && lastFrame >= 0 }) onBuzz?.invoke()
         }
         lastFrame = frame
