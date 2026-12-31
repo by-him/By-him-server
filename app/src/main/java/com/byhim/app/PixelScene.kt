@@ -200,7 +200,7 @@ class PixelScene(private val res: Resources) {
 
     private var fallAt = -10000L; private var fallWho = 0; private var fallDir = -1f
     private var holdFrom = 0L; private var noteAt = -10000L; private var note = 1; private var tapX = 0f
-    private var combo = 0; private var blocked = false
+    private var combo = 0; private var blocked = false; private var burst = false
     private val body = BooleanArray(S * S); private val back = IntArray(S * S)
     private fun asleep() = page == 3 && lastFrame >= 168
 
@@ -211,14 +211,14 @@ class PixelScene(private val res: Resources) {
         if (page >= 4) { note = 1; return }
         if (asleep()) { note = 5; return }
         val who = if (page == 2 && x > lastEyeX) 1 else 0
-        // وقت خناقة السيف الاتنين راكبين على بعض: مفيش وقوع
-        val canFall = y > floorY - cell * 40 && y < floorY + cell * 4 && !(page == 2 && lastFrame >= 132)
-        if (!canFall) { note = 2; lookUntil = time + 1500; return }
-        combo = if (time - fallAt < 5000) combo + 1 else 1
+        // وقت خناقة السيف الاتنين راكبين على بعض: علامة بس
+        val near = y > floorY - cell * 40 && y < floorY + cell * 4 && !(page == 2 && lastFrame >= 132)
+        if (!near) { note = 2; lookUntil = time + 1500; return }
+        // 1 يتخض وينط، 2 يستغرب، 3 يتضايق ويتهز، 4 يتفرتك ويتلم ويدوخ. بعد 5 ثواني هدوء يبدأ من الأول
+        combo = if (time - fallAt < 5000 && who == fallWho) combo % 4 + 1 else 1
         fallAt = time; fallWho = who
-        // المكتبة على اليمين و JIN على اليمين: يقع بعيد عنهم
-        fallDir = when (page) { 0 -> -1f; 2 -> if (who == 0) -1f else 1f; else -> if (x < lastEyeX) 1f else -1f }
         lookUntil = time + FALL + 1500
+        if (combo == 4) burst = true
         onBuzz?.invoke()
     }
 
@@ -634,7 +634,7 @@ class PixelScene(private val res: Resources) {
             from = null; to = null
             // الصورة القديمة بتتاخد قبل ما المقاسات تتغير
             arrived = time; forward = n > page
-            fallAt = -10000L; noteAt = -10000L; combo = 0; lookUntil = 0L; holdFrom = 0L
+            burst = false; fallAt = -10000L; noteAt = -10000L; combo = 0; lookUntil = 0L; holdFrom = 0L
             if (page >= 0 && moving && cols > 0) { from = snapshot(page, time, cx * 2, lastSeconds); changed = time }
             starAt = -10000L
             paused = 0L; slapAt = -10000L; mood = Mood.CALM; moodUntil = 0L; pressAt = 0L
@@ -712,15 +712,17 @@ class PixelScene(private val res: Resources) {
             sheet(n).getPixels(grid, 0, S, frame * S, 0, S, S)
             if (time < lookUntil && !asleep() && moving) lookAtFinger(n, frame)
         }
+        // البيكسلات اللي تتحرك هي الشخصية بس: المكتبة والدكة ثابتين
         body.fill(false); back.fill(0)
-        if (falling && !slapping) {
+        if (!slapping && !asleep()) {
             val first = sheet(n)
+            val two = n == 2
+            val who = if (finger != null) (if (two && finger.x > lastEyeX) 1 else 0) else fallWho
             for (y in 0 until S) {
-                // الدكة (الصفحة التانية) تفضل مكانها وهو بس اللي يقع
                 val bench = if (n == 1) first.getPixel(16, y) else 0
                 for (x in 0 until S) {
                     val i = y * S + x
-                    val mine = when (n) { 0 -> x < 40; 1 -> x in 19..46; 2 -> y >= 19 && (if (fallWho == 0) x < 30 else x >= 34); else -> true }
+                    val mine = when (n) { 0 -> x < 40; 1 -> x in 19..46; 2 -> y >= 19 && (if (who == 0) x < 30 else x >= 34); else -> true }
                     if (n == 1 && x in 19..46) back[i] = bench
                     body[i] = mine && grid[i] != bench
                 }
@@ -747,44 +749,63 @@ class PixelScene(private val res: Resources) {
             (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
         val t0 = (time - fallAt).toFloat()
-        // يقع بتسارع، يفضل لحظة، ويقوم بالراحة
-        val tilt = when { t0 >= FALL -> 0f; t0 < 350 -> (t0 / 350f).let { it * it }; t0 < 1000 -> 1f; else -> 1f - ease((t0 - 1000) / 600f) }
+        val u = (t0 / 700f).coerceIn(0f, 1f)
+        val fade = 1f - u
         val center = left + cell * (when { n == 2 -> if (fallWho == 0) 16f else 48f; n == 0 -> 22f; else -> 32f })
-        val pivot = center + fallDir * cell * 6
-        for (i in grid.indices) if (back[i] ushr 24 != 0) {
+        val hop = if (combo == 1 && u < 1f) sin(u * PI.toFloat()) * cell * 4 else 0f
+        val shake = if (combo == 3) sin(t0 / 35f) * cell * 1.6f * fade else 0f
+        val lean = if (combo == 2) sin(u * PI.toFloat()) * 7f else if (combo == 4) sin(t0 / 110f) * 6f * (1f - (t0 / FALL).coerceIn(0f, 1f)) else 0f
+        // ضغطة: ينضغط لحظة وهو نازل
+        val squash = if (combo == 1 && u < 1f) 1f - .1f * sin(u * 2 * PI.toFloat()) else 1f
+        val disturbed = finger != null || t0 < FALL || ox.any { abs(it) > .5f }
+        if (disturbed) for (i in grid.indices) if (back[i] ushr 24 != 0) {
             paint.color = back[i]; paint.alpha = (real * 255).toInt()
             val rx = left + (i % S) * cell; val ry = top + (i / S) * cell + float
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
-        for (pass in 0..1) {
-            canvas.save()
-            if (pass == 1) canvas.rotate(fallDir * 80f * tilt, pivot, floorY)
-            for (i in grid.indices) {
-                val c = litColor[i]
-                if (c ushr 24 == 0 || body[i] != (pass == 1)) continue
-                val rx = left + (i % S) * cell; val ry = top + (i / S) * cell + float
-                paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
-                canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
+        val radius = cell * 7
+        for (i in grid.indices) {
+            var rx = left + (i % S) * cell; var ry = top + (i / S) * cell + float
+            if (body[i]) {
+                // تهرب من الصباع وترجع بزنبرك
+                if (finger != null) {
+                    val dx = rx + ox[i] - finger.x; val dy = ry + oy[i] - finger.y
+                    val d = hypot(dx, dy)
+                    if (d < radius && d > .1f) { val f = (1 - d / radius) * 2f * dt; vx[i] += dx / d * f; vy[i] += dy / d * f }
+                }
+                if (burst) {
+                    val dx = rx - tapX; val dy = ry - lastY
+                    val d = hypot(dx, dy).coerceAtLeast(1f)
+                    val f = cell * 2.2f * (1 - d / (cell * 40)).coerceAtLeast(0f)
+                    vx[i] += dx / d * f; vy[i] += dy / d * f
+                }
             }
-            canvas.restore()
+            vx[i] = (vx[i] - ox[i] * .1f * dt) * .8f; vy[i] = (vy[i] - oy[i] * .1f * dt) * .8f
+            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
+            val c = litColor[i]
+            if (c ushr 24 == 0) continue
+            rx += ox[i]; ry += oy[i]
+            paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
+            if (body[i] && t0 < FALL) {
+                canvas.save()
+                canvas.translate(shake, -hop)
+                canvas.rotate(lean, center, floorY)
+                canvas.scale(2f - squash, squash, center, floorY)
+                canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
+                canvas.restore()
+            } else canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
-        // العلامات: ! وهو بيقع، نجوم على الأرض، غضب لو كررت، ؟ وقلب وانت ماسك، Z وهو نايم
-        val head = floorY - cell * (if (asleep()) 22 else 40)
+        burst = false
         val held = if (holdFrom == 0L) 0L else time - holdFrom
         val mark = when {
             asleep() -> if (finger != null || time - noteAt < 1200) 5 else -1
-            t0 < 450 -> 1
-            t0 < FALL -> 4
-            combo >= 3 && t0 < FALL + 900 -> 6
+            t0 < 900 -> intArrayOf(1, 2, 6, 4)[(combo - 1).coerceIn(0, 3)]
             held > 2000 -> 0
             held > 250 -> 2
             time - noteAt < 1000 && note == 2 -> 2
             else -> -1
         }
-        if (mark >= 0) {
-            val mx = if (tilt > .5f) pivot + fallDir * cell * 18 else center
-            emote(canvas, mark, mx, if (tilt > .5f) floorY - cell * 20 else head, cell * 1.6f, real)
-        }
+        if (mark >= 0) emote(canvas, mark, center, floorY - cell * (if (asleep()) 22 else 40) - hop, cell * 1.6f, real)
     }
 
     /** كل صفحة ليها نفس المدة. */
