@@ -60,7 +60,10 @@ class IntroView(context: Context) : View(context) {
     private var prev = 0
     private var cardDx = 0f; private var onCard = false
     private var cardTop = 0f; private var cardBottom = 0f
-    private var sel = 0f
+    // كل نقطة وهي بتتحول لزرار: قيمتها وقت ما التنقل بدأ
+    private val morphFrom = FloatArray(pages.size)
+    private val morph = FloatArray(pages.size)
+    private val shape = Path()
     private var descW = 290
     private val slots = Array(pages.size) { RectF() }
     private var finger: PointF? = null
@@ -186,7 +189,10 @@ class IntroView(context: Context) : View(context) {
                 else pages[n].desc
             val tp = textPaint(400).apply {
                 textSize = 19f
-                this.color = 0xFFAAB6D0.toInt()
+                this.color = Color.WHITE
+                val tint = themeColor(n)
+                shader = LinearGradient(descW.toFloat(), 0f, 0f, 56f,
+                    intArrayOf(Color.WHITE, mix(tint, .45f), mix(tint, .85f)), null, Shader.TileMode.CLAMP)
             }
             tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, descW)
                 .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.1f).build()
@@ -219,10 +225,10 @@ class IntroView(context: Context) : View(context) {
     private fun go(n: Int) {
         val next = n.coerceIn(0, pages.size - 1)
         if (next == i) return
-        prev = current; old = i; i = next; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate()
+        morph.copyInto(morphFrom); prev = current; old = i; i = next; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate()
     }
 
-    private fun setDone(value: Boolean) { prev = current; old = i; done = value; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate() }
+    private fun setDone(value: Boolean) { morph.copyInto(morphFrom); prev = current; old = i; done = value; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate() }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
@@ -333,11 +339,14 @@ class IntroView(context: Context) : View(context) {
         val dir = if (current >= prev) 1f else -1f
         c.save(); c.translate(cardDx, 0f); c.clipRect(0f, cardTop, w - 24, barY - 38)
         if (changed != 0L && since < .2f) {
+            c.save(); c.translate(dir * 40 * smooth(since / .2f), 0f)
             title(c, prev, titleY, right, since, true)
             body(c, prev, descTop, since, true)
+            c.restore()
         }
         val entry = since - if (changed == 0L) .08f else .15f
-        c.save(); c.translate(-dir * 28 * (1 - ease(entry / .35f)), 0f)
+        val rest = 1 - ease(entry / .55f)
+        c.save(); c.translate(-dir * 48 * rest, 16 * rest)
         title(c, current, titleY, right, entry, false)
         body(c, current, descTop, entry - .08f, false)
         c.restore(); c.restore()
@@ -431,48 +440,112 @@ class IntroView(context: Context) : View(context) {
         paint.shader = null
     }
 
-    /** الزرار جوه العداد: الخانة الحالية بتفرد وتبقى زرار، والباقي نقط (من اليمين للشمال). */
+    /** مستطيل بأركان بيكسل متدرجة. وهو صغير بيبقى نقطة بيكسل. */
+    private fun pixelShape(r: RectF, u: Float): Path = shape.apply {
+        rewind()
+        moveTo(r.left + 2 * u, r.top); lineTo(r.right - 2 * u, r.top)
+        lineTo(r.right - 2 * u, r.top + u); lineTo(r.right - u, r.top + u)
+        lineTo(r.right - u, r.top + 2 * u); lineTo(r.right, r.top + 2 * u)
+        lineTo(r.right, r.bottom - 2 * u); lineTo(r.right - u, r.bottom - 2 * u)
+        lineTo(r.right - u, r.bottom - u); lineTo(r.right - 2 * u, r.bottom - u)
+        lineTo(r.right - 2 * u, r.bottom); lineTo(r.left + 2 * u, r.bottom)
+        lineTo(r.left + 2 * u, r.bottom - u); lineTo(r.left + u, r.bottom - u)
+        lineTo(r.left + u, r.bottom - 2 * u); lineTo(r.left, r.bottom - 2 * u)
+        lineTo(r.left, r.top + 2 * u); lineTo(r.left + u, r.top + 2 * u)
+        lineTo(r.left + u, r.top + u); lineTo(r.left + 2 * u, r.top + u)
+        close()
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    /** النقطة الحالية بتتفرد وتبقى زرار، والقديم يرجع نقطة (من اليمين للشمال). */
     private fun controls(c: Canvas, time: Long, age: Float, step: Float, barY: Float) {
         val enter = ease((age - 1.9f) / .7f)
         val y = barY + (1 - enter) * 24
-        sel += (i - sel) * (1 - .82f.pow(step))
-        val dot = 34f; val gap = 4f
-        val wide = min(184f, w - 24 - (dot + gap) * (pages.size - 1))
+        val raw = if (changed == 0L) 1f else ((time - changed) / 650f).coerceIn(0f, 1f)
+        val t = raw
+        val dot = 22f; val gap = 2f
+        val wide = min(250f, w - 16 - (dot + gap) * (pages.size - 1))
         var x = w / 2 + (wide + (dot + gap) * (pages.size - 1)) / 2
         val last = i == pages.size - 1
         val color = pages[i].color
         for (k in pages.indices) {
-            val grow = (1 - abs(sel - k)).coerceIn(0f, 1f)
-            val width = dot + (wide - dot) * grow
+            morph[k] = lerp(morphFrom[k], if (k == i) 1f else 0f, t)
+            val width = lerp(dot, wide, morph[k])
             slots[k].set(x - width, y - 31, x, y + 31)
             x -= width + gap
         }
         paint.style = Paint.Style.FILL; paint.shader = null
         for (k in pages.indices) if (k != i) {
-            paint.color = alpha(if (k < i) pages[i].color else 0xFF44444C.toInt(), enter)
-            c.drawCircle(slots[k].centerX(), y, 5f, paint)
+            val g = morph[k]
+            val side = lerp(10f, 58f, smooth(g / .45f))
+            val hw = lerp(side, wide, smooth((g - .45f) / .55f)) / 2; val hh = side / 2
+            button.set(slots[k].centerX() - hw, y - hh, slots[k].centerX() + hw, y + hh)
+            paint.color = alpha(if (k < i) color else 0xFF55555F.toInt(), enter)
+            c.drawPath(pixelShape(button, lerp(2f, 6f, g)), paint)
         }
-        val r = button.apply { set(slots[i]) }
-        paint.color = alpha(0xFF1B1B21.toInt(), enter); c.drawRoundRect(r, 31f, 31f, paint)
-        c.save(); c.clipRect(r.right - r.width() * (if (last) checkFill() else progress), r.top, r.right, r.bottom)
-        paint.color = alpha(color, enter); c.drawRoundRect(r, 31f, 31f, paint); c.restore()
-        val label = if (last) checkLabel else "التالي"
-        val arrow = if (last) 0f else 32f
-        bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 28f
-        bold.textSize = 28f * min(1f, max(1f, r.width() - 24 - arrow) / bold.measureText(label))
-        bold.color = alpha(Color.WHITE, enter)
-        bold.setShadowLayer(6f, 0f, 2f, alpha(Color.BLACK, .65f * enter))
-        val cx = r.centerX() + arrow / 2
-        c.drawText(label, cx, y + bold.textSize * .32f, bold)
-        bold.clearShadowLayer()
-        if (!last) {
-            val end = cx - bold.measureText(label) / 2 - 14
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.6f; paint.strokeCap = Paint.Cap.ROUND
-            paint.color = alpha(Color.WHITE, enter)
-            c.drawLine(end, y, end - 16, y, paint)
-            c.drawLine(end - 16, y, end - 10, y - 6, paint)
-            c.drawLine(end - 16, y, end - 10, y + 6, paint)
-            paint.style = Paint.Style.FILL
+        val g = morph[i]
+        val side = lerp(10f, 58f, smooth(g / .45f))
+        val hw = lerp(side, wide, smooth((g - .45f) / .55f)) / 2; val hh = side / 2
+        val r = button.apply { set(slots[i].centerX() - hw, y - hh, slots[i].centerX() + hw, y + hh) }
+        val u = lerp(2f, 6f, g)
+        // ضل بيكسل تحت الزرار
+        r.offset(0f, 5f * g)
+        paint.color = alpha(Color.rgb(Color.red(color) / 2, Color.green(color) / 2, Color.blue(color) / 2), enter)
+        c.drawPath(pixelShape(r, u), paint)
+        r.offset(0f, -5f * g)
+        pixelShape(r, u)
+        paint.color = alpha(0xFF1B1B21.toInt(), enter); c.drawPath(shape, paint)
+        // الملء: مكعبات بيكسل بتزحف من اليمين
+        val fill = if (last) checkFill() else progress
+        c.save(); c.clipPath(shape)
+        if (fill > 0f) {
+            val front = r.right - r.width() * fill
+            paint.color = Color.BLACK; paint.alpha = (enter * 255).toInt()
+            paint.shader = LinearGradient(r.right, r.top, r.left, r.bottom, color, mix(color, .65f), Shader.TileMode.CLAMP)
+            c.drawRect(front, r.top, r.right, r.bottom, paint)
+            val cell = 7f
+            var row = 0
+            var top = r.top
+            while (top < r.bottom) {
+                val extra = ((row * 5 + time / 140) % 4).toInt()
+                c.drawRect(front - extra * cell, top, front, top + cell, paint)
+                if (extra < 2) c.drawRect(front - (extra + 2) * cell, top, front - (extra + 1) * cell, top + cell, paint)
+                top += cell; row++
+            }
+            paint.shader = null
+        }
+        // لمعة فوق
+        paint.color = alpha(Color.WHITE, .16f * enter)
+        c.drawRect(r.left, r.top, r.right, r.top + 2 * u, paint)
+        c.restore()
+        // حدود
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+        paint.color = alpha(mix(color, .6f), enter * g); c.drawPath(shape, paint)
+        paint.style = Paint.Style.FILL
+        val show = enter * ((g - .75f) / .25f).coerceIn(0f, 1f)
+        if (show > 0f) {
+            val label = if (last) checkLabel else "التالي"
+            val arrow = if (last) 0f else 32f
+            bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 28f
+            bold.textSize = 28f * min(1f, max(1f, r.width() - 24 - arrow) / bold.measureText(label))
+            val cx = r.centerX() + arrow / 2
+            val tip = cx - bold.measureText(label) / 2 - 32 - 3 * sin(time / 220f)
+            val front = r.right - r.width() * fill
+            fun ink(tint: Int, from: Float, to: Float) {
+                c.save(); c.clipRect(from, r.top, to, r.bottom)
+                bold.color = alpha(tint, show)
+                c.drawText(label, cx, y + bold.textSize * .32f, bold)
+                if (!last) {
+                    paint.color = alpha(tint, show)
+                    fun px(dx: Int, dy: Int) = c.drawRect(tip + dx * 4, y - 2 + dy * 4, tip + dx * 4 + 4, y + 2 + dy * 4, paint)
+                    for (k in 0..4) px(k, 0)
+                    px(1, -1); px(2, -2); px(1, 1); px(2, 2)
+                }
+                c.restore()
+            }
+            ink(Color.WHITE, r.left, front)
+            ink(0xFF1B1B21.toInt(), front, r.right)
         }
         ripple(c, r, time)
         glass(c, ease((age - 2.05f) / .7f).takeIf { !last } ?: 0f)
@@ -535,7 +608,9 @@ class IntroView(context: Context) : View(context) {
                 onCard = !done && y > cardTop && y < controls
                 if (y < cardTop && !skip.contains(x, y)) { finger = PointF(x, y); buzz(); buzzAt = e.eventTime }
             }
-            MotionEvent.ACTION_MOVE -> if (onCard) cardDx = ((x - downX) / 2).coerceIn(-40f, 40f)
+            MotionEvent.ACTION_MOVE -> if (finger != null && abs(x - downX) > 14 && abs(x - downX) > abs(y - downY)) {
+                finger = null; art.cancelTouch()
+            } else if (onCard) cardDx = ((x - downX) / 2).coerceIn(-40f, 40f)
             else if (finger != null) {
                 travel += hypot(x - moveX, y - moveY); moveX = x; moveY = y
                 finger = PointF(x, y)
