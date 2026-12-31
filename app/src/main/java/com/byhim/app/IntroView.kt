@@ -288,7 +288,7 @@ class IntroView(context: Context) : View(context) {
         cardBottom = barY - 40
         val descTop = barY - 61 - lift
         val titleY = descTop - 16
-        val brandY = titleY - 68
+        val brandY = titleY - 52
         cardTop = brandY - 24
         val right = w - 43
 
@@ -334,15 +334,17 @@ class IntroView(context: Context) : View(context) {
         accent(c, brandY, titleY - 48, descTop + lift, pages[i].color, enter)
 
         // BY HIM: يبدأ في النص وبعدين يروح على محاذاة العنوان
-        semi.textSize = 44f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
+        semi.textSize = 32f; semi.shader = null; semi.textAlign = Paint.Align.LEFT
         val word = "BY HIM"
-        val gap = 44 * .36f
+        val gap = 32 * .36f
         val widths = letters ?: FloatArray(word.length) { semi.measureText(word, it, it + 1) + gap }.also { letters = it }
         val total = widths.sum() - gap
         val move = smooth((age - .85f) / .8f)
         val small = .6f
         val scale = 1 + (small - 1) * move
         val from = w / 2 - total * scale / 2
+        // جريدنت من الأبيض للون الصفحة
+        semi.shader = LinearGradient(0f, 0f, total, 0f, pages[i].color, Color.WHITE, Shader.TileMode.CLAMP)
         c.save()
         c.translate(from + (right - total * scale - from) * move, h / 2 + 14 + (brandY - h / 2 - 14) * move)
         c.scale(scale, scale)
@@ -659,7 +661,7 @@ class IntroView(context: Context) : View(context) {
                 travel += hypot(x - moveX, y - moveY); moveX = x; moveY = y
                 finger = PointF(x, y)
                 // اهتزاز خفيف متكرر طول ما الصباع بيزق البيكسلات
-                if (e.eventTime - buzzAt > 70) { buzzAt = e.eventTime; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+                buzzAt = e.eventTime
             }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null; onCard = false }
             MotionEvent.ACTION_UP -> {

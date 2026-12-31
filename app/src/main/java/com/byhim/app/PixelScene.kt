@@ -731,8 +731,8 @@ class PixelScene(private val res: Resources) {
         paint.color = emoteColors[kind]; paint.alpha = (alpha * 255).toInt()
         emotes[kind].forEachIndexed { j, bit ->
             if (bit == '1') {
-                val ex = x - 10 + j % 5 * 4; val ey = y + j / 5 * 4
-                canvas.drawRect(ex, ey, ex + 4, ey + 4, paint)
+                val ex = x - 15 + j % 5 * 6; val ey = y - 10 + j / 5 * 6
+                canvas.drawRect(ex, ey, ex + 6, ey + 6, paint)
             }
         }
     }
@@ -786,8 +786,19 @@ class PixelScene(private val res: Resources) {
         if (u !in 0f..1f) return
         val beat = if (sin(u * PI.toFloat() * 6) > 0) 1 else 0
         val kind = if (asleep) 0 else reaction[who]
-        val dx = when (kind) { 2 -> beat * 2 - 1; 5, 7 -> beat; 9 -> -beat; else -> 0 }
-        val dy = when (kind) { 0, 1, 4, 6, 8 -> -beat; 3 -> beat; else -> 0 }
+        val dx = 3 * when (kind) { 2 -> beat * 2 - 1; 5, 7 -> beat; 9 -> -beat; else -> 0 }
+        val dy = (if (asleep) 2 else 3) * when (kind) { 0, 1, 4, 6, 8 -> -beat; 3 -> beat; else -> 0 }
+        // الواقف لوحده (المكتبة وصفحة جين) جسمه كله بينط ويتهز، من غير ما الأثاث يتحرك
+        if (n == 0 || n == 2) {
+            val xs = if (n == 0) 0 until 34 else if (who == 0) 0 until 32 else 32 until S
+            val wave = sin(u * PI.toFloat())
+            val jump = when (kind) { 0, 6, 8 -> (wave * 6).roundToInt(); 1, 4, 9 -> (abs(sin(u * PI.toFloat() * 3)) * 4).roundToInt(); else -> 0 }
+            val shake = when (kind) { 2, 5, 7, 3 -> (sin(u * PI.toFloat() * 8) * 3 * wave).roundToInt(); 9 -> beat * 2 - 1; else -> 0 }
+            val now = grid.clone()
+            for (y in 0 until S) for (x in xs) put(x, y, 0)
+            for (y in 0 until S) for (x in xs) if (now[y * S + x] != 0 && x + shake in xs) put(x + shake, y - jump, now[y * S + x])
+            return
+        }
         if (dx == 0 && dy == 0) return
         for (y in head.top until head.bottom - 1) for (x in head.left until head.right) if (at(x, y) != 0) put(x, y, 0)
         for (y in head.top until head.bottom) for (x in head.left until head.right) if (at(x, y) != 0) put(x + dx, y + dy, at(x, y))
