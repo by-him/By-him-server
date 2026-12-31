@@ -28,7 +28,7 @@ private val pages = listOf(
 
 // عدد الشَّرطات بين الحروف: غيّر الأرقام دي علشان تطوّل أو تقصّر
 private const val TITLE_STRETCH = 2
-private const val TEXT_STRETCH = 1
+private const val TEXT_STRETCH = 0
 private const val BUTTON_STRETCH = 3
 
 /** تطويل الكلام العربي (كـــلـــود): الشَّرطة بتتحط بس بين حرفين متوصلين. */
@@ -216,8 +216,12 @@ class IntroView(context: Context) : View(context) {
                 shader = LinearGradient(descW.toFloat(), 0f, 0f, 56f,
                     intArrayOf(Color.WHITE, mix(tint, .45f), mix(tint, .85f)), null, Shader.TileMode.CLAMP)
             }
-            tp to StaticLayout.Builder.obtain(body, 0, body.length, tp, descW)
+            fun make() = StaticLayout.Builder.obtain(body, 0, body.length, tp, descW)
                 .setTextDirection(TextDirectionHeuristics.RTL).setLineSpacing(0f, 1.1f).build()
+            // سطرين بالكتير: الخط يصغر لحد ما يكفي
+            var layout = make()
+            while (layout.lineCount > 2 && tp.textSize > 14f) { tp.textSize -= .5f; layout = make() }
+            tp to layout
         }
     }
 
@@ -279,8 +283,8 @@ class IntroView(context: Context) : View(context) {
         val list = rows(current)
         val cardsH = if (list == null) 0f else list.size * 48f - 8
         val descH = if (showsNotes(current)) 0f else layouts[current].second.height + 14f
-        val extra = max(cardsH + descH, 60f)
-        lift = if (lift == 0f) extra else lift + (extra - lift) * (1 - .8f.pow(step))
+        // نفس الارتفاع في كل الصفحات علشان الكلام ميطلعش وينزل
+        lift = max(layouts.maxOf { it.second.height } + 14f, max(cardsH + descH, 60f))
         cardBottom = barY - 40
         val descTop = barY - 61 - lift
         val titleY = descTop - 16
@@ -371,7 +375,7 @@ class IntroView(context: Context) : View(context) {
         }
         val entry = since - if (changed == 0L) .08f else .15f
         val rest = 1 - ease(entry / .55f)
-        c.save(); c.translate(-dir * 48 * rest, 16 * rest)
+        c.save(); c.translate(-dir * 48 * rest, 0f)
         title(c, current, titleY, right, entry, false)
         body(c, current, descTop, entry - .08f, false)
         c.restore(); c.restore()
@@ -402,22 +406,23 @@ class IntroView(context: Context) : View(context) {
         bold.clearShadowLayer()
     }
 
-    /** عمود مربعات بيكسل، ونبضة نور بتنزل فيه. */
+    /** شرطة لكل صفحة: الحالية طويلة وبتتملي مع الوقت. */
     private fun accent(c: Canvas, brandY: Float, top: Float, end: Float, color: Int, a: Float) {
         paint.style = Paint.Style.FILL; paint.shader = null
-        val x = w - 26
-        fun square(y: Float, size: Float, tint: Int, alpha: Float) {
-            paint.color = alpha(tint, alpha)
-            c.drawRect(x - size / 2, y - size / 2, x + size / 2, y + size / 2, paint)
-        }
-        // معيّن بيكسل جنب BY HIM
-        for (row in -2..2) for (col in -2..2) if (abs(row) + abs(col) <= 2)
-            square(brandY - 6 + row * 3.5f, 3.5f, if (row == 0 && col == 0) Color.WHITE else color, a)
-        val t = now / 1600f % 1f
-        val count = ((end - top) / 10).toInt().coerceAtLeast(1)
-        for (k in 0 until (count * a).toInt()) {
-            val near = max(0f, 1 - abs(k / count.toFloat() - (t * 1.4f - .2f)) * 5)
-            square(top + k * 10 + 4, 4 + 4 * near, mix(color, 1 - near), a * (.35f + .65f * near))
+        val left = w - 28; val right = w - 23
+        val from = brandY - 14
+        val short = 10f; val gap = 5f
+        val long = max(short, end - from - (short + gap) * (pages.size - 1))
+        var y = from
+        for (k in pages.indices) {
+            val height = short + (long - short) * morph[k]
+            paint.color = alpha(if (k < i) color else Color.WHITE, a * if (k < i) .7f else .2f)
+            c.drawRect(left, y, right, y + height, paint)
+            if (k == i) {
+                paint.color = alpha(color, a)
+                c.drawRect(left, y, right, y + height * if (i == pages.size - 1) 1f else progress, paint)
+            }
+            y += height + gap
         }
     }
 

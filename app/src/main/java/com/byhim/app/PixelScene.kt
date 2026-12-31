@@ -628,16 +628,15 @@ class PixelScene(private val res: Resources) {
         if (n == 2 && mood == Mood.DIZZY && time - slapAt > 2100) { slapAt = time; slapHit = false }
         val slapping = n == 2 && time - slapAt < 1900
         busy = slapping || (if (n >= 4) mood != Mood.CALM else time < lookUntil || finger != null)
-        if (busy) { if (n >= 4) beachAt += delta else paused += delta }
+        // القصة مكمّلة وانت لامس الشاشة، علشان المشهد يفضل حي
         lastEyeX = cx
         wind += ((if (finger != null) (finger.x - cx) / width * 2f else 0f) - wind) * .08f
         val r = boundsOf(n.coerceAtMost(3))
         // أكبر مقاس، والأرض ثابتة فوق النصوص بمسافة
-        cell = min((width + 16) / r.width(), height / (S - r.top + 2))
-        val floor = snap(cy + height / 2 - cell)
-        // بيكسل الشخصية = ٢ بيكسل من المشهد بالظبط (أو ١ لو المساحة ضيقة)
-        val unit = scenePx(cx * 2, floor)
-        cell = if ((64 - r.top + 2) * unit * 2 <= height) unit * 2 else unit
+        // الأرض ومقاس البيكسل ثابتين في كل الصفحات، علشان الرسمة متطلعش وتنزل
+        val unit = scenePx(cx * 2, snap(cy + height / 2))
+        val floor = snap(cy + height / 2 - unit * 2)
+        cell = if (50 * unit * 2 <= height) unit * 2 else unit
         left = snap(cx - cell * r.exactCenterX())
         top = floor - 63 * cell
         floorY = top + 63 * cell
@@ -687,8 +686,10 @@ class PixelScene(private val res: Resources) {
         lastFrame = frame
         val looking = time < lookUntil && !slapping
         if (slapping) slap(time, finger)
-        else sheet(n).getPixels(grid, 0, S, (if (looking) 0 else frame) * S, 0, S, S)
-        if (looking && n != 2) lookAtFinger(n)
+        else sheet(n).getPixels(grid, 0, S, frame * S, 0, S, S)
+        // الشخصية بتفضل في وضعها: الراس بس هي اللي بتتحرك وعينها تبص
+        val asleep = n == 3 && frame >= 168
+        if (!slapping) for (who in 0..(if (n == 2) 1 else 0)) react3(n, who, time, looking, asleep)
         reflect(n, px, snap(cx - 90 * px))
         }
         if (changing) {
@@ -704,31 +705,91 @@ class PixelScene(private val res: Resources) {
         val enter = if (moving) ease((time - born) / 900f) else 1f
         val hop = (time - jumpAt) / 500f
         val float = if (!moving) 0f else 0f -
-            (if (hop in 0f..1f) sin(hop * PI.toFloat()) * cell * 3 else 0f) - (1 - enter) * cell * 26
+            (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
         val radius = cell * 7
-        val pair = n == 2
-        for (who in 0..(if (pair) 1 else 0)) {
-        val mid = left + cell * (if (!pair) r.exactCenterX() else if (who == 0) 16f else 48f)
-        posed(canvas, who, time, mid, floorY, (64 - r.top) * cell, real) {
+        // البيكسلات ثابتة: اللمس مبيبعترهاش ولا بيحرك الكرسي
         for (i in grid.indices) {
-            if (pair && (if (i % S >= 32) 1 else 0) != who) continue
-            var rx = left + (i % S) * cell; var ry = top + (i / S) * cell + float
-            if (finger != null) {
-                val dx = rx + ox[i] - finger.x; val dy = ry + oy[i] - finger.y
-                val d = hypot(dx, dy)
-                if (d < radius && d > .1f) { val f = (1 - d / radius) * 2f * dt; vx[i] += dx / d * f; vy[i] += dy / d * f }
-            }
-            vx[i] = (vx[i] - ox[i] * .14f * dt) * .76f; vy[i] = (vy[i] - oy[i] * .14f * dt) * .76f
-            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
-            var c = litColor[i]
+            val c = litColor[i]
             if (c ushr 24 == 0) continue
-            rx += ox[i]; ry += oy[i]
+            val rx = left + (i % S) * cell; val ry = top + (i / S) * cell + float
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
+        for (who in 0..(if (n == 2) 1 else 0)) {
+            val mid = left + cell * (if (n != 2) r.exactCenterX() else if (who == 0) 16f else 48f)
+            val since2 = (time - reactAt[who]) / 1300f
+            if (since2 !in 0f..1f) continue
+            if (n == 0) fallingBooks(canvas, mid, since2, real)
+            emote(canvas, if (asleep) 1 else reaction[who], mid, floorY - (if (asleep) 24 else 64 - r.top) * cell - 26, real)
         }
+    }
+
+    private fun emote(canvas: Canvas, kind: Int, x: Float, y: Float, alpha: Float) {
+        if (kind < 0) return
+        paint.color = emoteColors[kind]; paint.alpha = (alpha * 255).toInt()
+        emotes[kind].forEachIndexed { j, bit ->
+            if (bit == '1') {
+                val ex = x - 10 + j % 5 * 4; val ey = y + j / 5 * 4
+                canvas.drawRect(ex, ey, ex + 4, ey + 4, paint)
+            }
         }
+    }
+
+    /** كتابين بيقعوا من إيده على الأرض. */
+    private fun fallingBooks(canvas: Canvas, x: Float, u: Float, alpha: Float) {
+        val colors = intArrayOf(0xFFC0392B.toInt(), 0xFF3E8E7E.toInt())
+        for (k in 0..1) {
+            val t = (u * 1.8f - k * .2f).coerceIn(0f, 1f)
+            val side = if (k == 0) -1 else 1
+            val bx = x + side * cell * (4 + 8 * t)
+            val by = floorY - cell * 3 - cell * 14 * (1 - t * t)
+            canvas.save(); canvas.rotate(side * 180 * t, bx, by)
+            paint.color = colors[k]; paint.alpha = (alpha * 255 * min(1f, (1 - u) * 4)).toInt()
+            canvas.drawRect(bx - cell * 3, by - cell, bx + cell * 3, by + cell, paint)
+            paint.color = 0xFFFFF4D6.toInt(); paint.alpha = (alpha * 255 * min(1f, (1 - u) * 4)).toInt()
+            canvas.drawRect(bx - cell * 2.5f, by, bx + cell * 3, by + cell * .5f, paint)
+            canvas.restore()
+        }
+    }
+
+    private fun skin(c: Int) = c ushr 24 == 255 && Color.red(c) > 225 && Color.green(c) in 180..235 && Color.blue(c) in 140..200
+
+    /** رد الفعل جوه الرسمة: العين تبص ناحية الصباع، والراس تتنطط أو تتهز. */
+    private fun react3(n: Int, who: Int, time: Long, looking: Boolean, asleep: Boolean) {
+        val u = (time - reactAt[who]) / 1100f
+        val src = grid.clone()
+        fun at(x: Int, y: Int) = if (x in 0 until S && y in 0 until S) src[y * S + x] else 0
+        fun put(x: Int, y: Int, c: Int) { if (x in 0 until S && y in 0 until S) grid[y * S + x] = c }
+        var box: Rect? = if (asleep) Rect(4, 46, 22, 60) else null
+        if (n != 3) {
+            val xs = if (n != 2) 0 until S else if (who == 0) 0 until 32 else 32 until S
+            fun dark(x: Int, y: Int) = at(x, y) ushr 24 == 255 && Color.red(at(x, y)) < 70 && Color.green(at(x, y)) < 60
+            fun eye(x: Int, y: Int) = dark(x, y) && (skin(at(x - 1, y)) || skin(at(x - 2, y))) &&
+                (skin(at(x + 1, y)) || skin(at(x + 2, y))) && (skin(at(x, y - 1)) || skin(at(x, y - 2)))
+            val eyeY = (20 until S - 4).firstOrNull { y -> xs.count { eye(it, y) } >= 2 } ?: return
+            val eyes = xs.filter { eye(it, eyeY) }
+            val mid = (eyes.first() + eyes.last()) / 2
+            box = Rect(mid - 8, eyeY - 10, mid + 9, eyeY + 6)
+            if (looking) {
+                val dx = ((lastX - (left + mid * cell)) / (cell * 8)).roundToInt().coerceIn(-1, 1)
+                if (dx != 0) {
+                    val face = at(eyes.first(), eyeY - 2).takeIf { skin(it) } ?: 0xFFFDD3AE.toInt()
+                    for (y in eyeY..eyeY + 1) for (x in eyes) if (dark(x, y)) put(x, y, face)
+                    for (y in eyeY..eyeY + 1) for (x in eyes) if (dark(x, y)) put(x + dx, y, at(x, y))
+                    src.indices.forEach { src[it] = grid[it] }
+                }
+            }
+        }
+        val head = box ?: return
+        if (u !in 0f..1f) return
+        val beat = if (sin(u * PI.toFloat() * 6) > 0) 1 else 0
+        val kind = if (asleep) 0 else reaction[who]
+        val dx = when (kind) { 2 -> beat * 2 - 1; 5, 7 -> beat; 9 -> -beat; else -> 0 }
+        val dy = when (kind) { 0, 1, 4, 6, 8 -> -beat; 3 -> beat; else -> 0 }
+        if (dx == 0 && dy == 0) return
+        for (y in head.top until head.bottom - 1) for (x in head.left until head.right) if (at(x, y) != 0) put(x, y, 0)
+        for (y in head.top until head.bottom) for (x in head.left until head.right) if (at(x, y) != 0) put(x + dx, y + dy, at(x, y))
     }
 
     /** كل صفحة ليها نفس المدة. */
