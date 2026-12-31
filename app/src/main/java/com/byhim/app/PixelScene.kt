@@ -178,8 +178,6 @@ class PixelScene(private val res: Resources) {
                 tapAt = time
                 mood = if (taps >= 3) Mood.ANGRY else Mood.HAPPY
                 moodUntil = time + if (taps >= 3) 1600 else 900
-                react(time, if ((page == 2 || page >= 5) && lastX > lastEyeX) 1 else 0)
-                onBuzz?.invoke()
             }
             pressAt = 0L
         }
@@ -198,10 +196,51 @@ class PixelScene(private val res: Resources) {
 
     fun cancelTouch() { pressAt = 0L; mood = Mood.CALM; moodUntil = 0L; lookUntil = 0L; hold = null }
 
-    /** كل لمسة رد فعل من العشرة، ومن غير ما يتكرر ورا بعض. */
-    private fun react(time: Long, who: Int) {
+    private var lines = -1; private var tapX = 0f
+    // أوضاع مرسومة من فريمات كل مشهد: كل ضغطة بتشغّل واحد
+    private val clips = arrayOf(
+        arrayOf(8..22, 24..36, 44..54, 56..66, 92..104, 108..119),
+        arrayOf(28..40, 42..54, 62..72, 74..84, 86..96, 98..108, 142..160),
+        arrayOf(2..18, 54..66, 88..95, 96..104, 132..140, 146..160, 166..179),
+        arrayOf(46..60, 62..72, 84..100, 110..126, 134..146))
+    /** ضغطة على المشهد: رد فعل جديد في كل مرة. */
+    fun tap(x: Float, y: Float) {
+        val time = android.os.SystemClock.uptimeMillis()
+        if (page < 0 || time - arrived < 1500) return
+        tapX = x
+        // دفعة للبيكسلات اللي حوالين الضغطة، وبعدها الزنبرك يرجّعها
+        val radius = cell * 9
+        for (i in grid.indices) {
+            val dx = left + (i % S + .5f) * cell + ox[i] - x; val dy = top + (i / S + .5f) * cell + oy[i] - y
+            val d = hypot(dx, dy)
+            if (d < radius && d > .1f) { val f = (1 - d / radius) * cell * 2.2f; vx[i] += dx / d * f; vy[i] += dy / d * f }
+        }
+        val who = if ((page == 2 || page >= 5) && x > lastEyeX) 1 else 0
+        lines++
         reaction[who] = (reaction[who] + 1 + (0..8).random()) % 10
+        reaction[1 - who] = -1; reactAt[1 - who] = -10000L
         reactAt[who] = time
+    }
+
+    /** فقاعة فيها تلات نقط بيكسل بتتنطط. */
+    private fun bubble(canvas: Canvas, time: Long, x: Float, y: Float, width: Float, alpha: Float) {
+        val since = time - maxOf(reactAt[0], reactAt[1])
+        if (since > 1400 || lines < 0) return
+        val cx = x.coerceIn(36f, max(36f, width - 36f))
+        val pop = ease(since / 180f)
+        canvas.save(); canvas.scale(pop, pop, cx, y)
+        fun box(l: Float, t: Float, r: Float, b: Float, c: Int) {
+            paint.color = c; paint.alpha = (alpha * 255).toInt(); canvas.drawRect(l, t, r, b, paint)
+        }
+        val ink = 0xFF1C0E30.toInt()
+        box(cx - 24, y - 32, cx + 24, y, ink); box(cx - 28, y - 28, cx + 28, y - 4, ink)
+        box(cx - 24, y - 28, cx + 24, y - 4, Color.WHITE)
+        box(cx - 6, y, cx + 6, y + 4, ink); box(cx - 2, y + 4, cx + 2, y + 8, ink)
+        for (k in 0..2) {
+            val hop = max(0f, sin(since / 110f - k * 1.1f)) * 5
+            box(cx - 15 + k * 12, y - 19 - hop, cx - 9 + k * 12, y - 13 - hop, 0xFF2613BF.toInt())
+        }
+        canvas.restore()
     }
 
     private inline fun posed(canvas: Canvas, who: Int, time: Long, x: Float, feet: Float, size: Float, alpha: Float, body: () -> Unit) {
@@ -227,17 +266,6 @@ class PixelScene(private val res: Resources) {
         }
         body()
         canvas.restore()
-        if (u in 0f..1.3f && kind >= 0) {
-            val cell = 4f
-            val top = feet - size - 30 - 10 * ease(u * 3)
-            paint.color = emoteColors[kind]; paint.alpha = (alpha * 255).toInt()
-            emotes[kind].forEachIndexed { j, bit ->
-                if (bit == '1') {
-                    val ex = x - 10 + j % 5 * cell; val ey = top + j / 5 * cell
-                    canvas.drawRect(ex, ey, ex + cell, ey + cell, paint)
-                }
-            }
-        }
     }
 
     private fun jin(canvas: Canvas, id: Int, x: Float, y: Float, px: Float, alpha: Float) {
@@ -613,6 +641,7 @@ class PixelScene(private val res: Resources) {
             from = null; to = null
             // الصورة القديمة بتتاخد قبل ما المقاسات تتغير
             arrived = time; forward = n > page
+            lines = -1; reactAt.fill(-10000L)
             if (page >= 0 && moving && cols > 0) { from = snapshot(page, time, cx * 2, lastSeconds); changed = time }
             starAt = -10000L
             paused = 0L; slapAt = -10000L; mood = Mood.CALM; moodUntil = 0L; pressAt = 0L
@@ -674,22 +703,25 @@ class PixelScene(private val res: Resources) {
         }
         if (n < 4) {
         val count = sheet(n).width / S
-        val frame = when {
+        val pressed = time - reactAt.max()
+        val list = clips[n]
+        val clip = list[lines.coerceAtLeast(0) % list.size]
+        val asleep = n == 3 && lastFrame >= 168
+        val acting = moving && lines >= 0 && pressed < 1400 && !asleep && !slapping
+        var frame = when {
             !moving -> count - 1
             n <= 3 -> libraryFrame(n, since - paused / 1000f, count)
             else -> (progress(since) * (count - 1)).roundToInt()
         }
-        if (moving && n <= 3 && frame != lastFrame) {
+        if (moving && !acting && frame != lastFrame) {
             val cues = when (n) { 0 -> intArrayOf(50, 60); 1 -> intArrayOf(24, 69); 2 -> intArrayOf(128, 144); else -> intArrayOf(48, 152) }
             if (cues.any { lastFrame < it && frame >= it && lastFrame >= 0 }) onBuzz?.invoke()
         }
-        lastFrame = frame
+        if (!acting) lastFrame = frame
+        else frame = (clip.first + (pressed / 1400f * (clip.last - clip.first)).toInt()).coerceIn(0, count - 1)
         val looking = time < lookUntil && !slapping
         if (slapping) slap(time, finger)
         else sheet(n).getPixels(grid, 0, S, frame * S, 0, S, S)
-        // الشخصية بتفضل في وضعها: الراس بس هي اللي بتتحرك وعينها تبص
-        val asleep = n == 3 && frame >= 168
-        if (!slapping) for (who in 0..(if (n == 2) 1 else 0)) react3(n, who, time, looking, asleep)
         reflect(n, px, snap(cx - 90 * px))
         }
         if (changing) {
@@ -700,7 +732,10 @@ class PixelScene(private val res: Resources) {
             if (real <= 0f) return
             pageSky(canvas, n.coerceIn(0, 5), time, cx * 2, floorY, real, lastSeconds)
         }
-        if (n >= 4) return
+        if (n >= 4) {
+            bubble(canvas, time, tapX, floorY - 110 * px, cx * 2, shown)
+            return
+        }
 
         val enter = if (moving) ease((time - born) / 900f) else 1f
         val hop = (time - jumpAt) / 500f
@@ -708,100 +743,25 @@ class PixelScene(private val res: Resources) {
             (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
         val radius = cell * 7
-        // البيكسلات ثابتة: اللمس مبيبعترهاش ولا بيحرك الكرسي
+        // البيكسلات بتهرب من الصباع وترجع مكانها بزنبرك
         for (i in grid.indices) {
+            var rx = left + (i % S) * cell; var ry = top + (i / S) * cell + float
+            if (finger != null) {
+                val dx = rx + ox[i] - finger.x; val dy = ry + oy[i] - finger.y
+                val d = hypot(dx, dy)
+                if (d < radius && d > .1f) { val f = (1 - d / radius) * 2f * dt; vx[i] += dx / d * f; vy[i] += dy / d * f }
+            }
+            vx[i] = (vx[i] - ox[i] * .14f * dt) * .76f; vy[i] = (vy[i] - oy[i] * .14f * dt) * .76f
+            ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
             val c = litColor[i]
             if (c ushr 24 == 0) continue
-            val rx = left + (i % S) * cell; val ry = top + (i / S) * cell + float
+            rx += ox[i]; ry += oy[i]
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
-        val asleep = n == 3 && lastFrame >= 168
-        for (who in 0..(if (n == 2) 1 else 0)) {
-            val mid = left + cell * (if (n != 2) r.exactCenterX() else if (who == 0) 16f else 48f)
-            val since2 = (time - reactAt[who]) / 1300f
-            if (since2 !in 0f..1f) continue
-            if (n == 0) fallingBooks(canvas, mid, since2, real)
-            emote(canvas, if (asleep) 1 else reaction[who], mid, floorY - (if (asleep) 24 else 64 - r.top) * cell - 26, real)
-        }
-    }
-
-    private fun emote(canvas: Canvas, kind: Int, x: Float, y: Float, alpha: Float) {
-        if (kind < 0) return
-        paint.color = emoteColors[kind]; paint.alpha = (alpha * 255).toInt()
-        emotes[kind].forEachIndexed { j, bit ->
-            if (bit == '1') {
-                val ex = x - 15 + j % 5 * 6; val ey = y - 10 + j / 5 * 6
-                canvas.drawRect(ex, ey, ex + 6, ey + 6, paint)
-            }
-        }
-    }
-
-    /** كتابين بيقعوا من إيده على الأرض. */
-    private fun fallingBooks(canvas: Canvas, x: Float, u: Float, alpha: Float) {
-        val colors = intArrayOf(0xFFC0392B.toInt(), 0xFF3E8E7E.toInt())
-        for (k in 0..1) {
-            val t = (u * 1.8f - k * .2f).coerceIn(0f, 1f)
-            val side = if (k == 0) -1 else 1
-            val bx = x + side * cell * (4 + 8 * t)
-            val by = floorY - cell * 3 - cell * 14 * (1 - t * t)
-            canvas.save(); canvas.rotate(side * 180 * t, bx, by)
-            paint.color = colors[k]; paint.alpha = (alpha * 255 * min(1f, (1 - u) * 4)).toInt()
-            canvas.drawRect(bx - cell * 3, by - cell, bx + cell * 3, by + cell, paint)
-            paint.color = 0xFFFFF4D6.toInt(); paint.alpha = (alpha * 255 * min(1f, (1 - u) * 4)).toInt()
-            canvas.drawRect(bx - cell * 2.5f, by, bx + cell * 3, by + cell * .5f, paint)
-            canvas.restore()
-        }
-    }
-
-    private fun skin(c: Int) = c ushr 24 == 255 && Color.red(c) > 225 && Color.green(c) in 180..235 && Color.blue(c) in 140..200
-
-    /** رد الفعل جوه الرسمة: العين تبص ناحية الصباع، والراس تتنطط أو تتهز. */
-    private fun react3(n: Int, who: Int, time: Long, looking: Boolean, asleep: Boolean) {
-        val u = (time - reactAt[who]) / 1100f
-        val src = grid.clone()
-        fun at(x: Int, y: Int) = if (x in 0 until S && y in 0 until S) src[y * S + x] else 0
-        fun put(x: Int, y: Int, c: Int) { if (x in 0 until S && y in 0 until S) grid[y * S + x] = c }
-        var box: Rect? = if (asleep) Rect(4, 46, 22, 60) else null
-        if (n != 3) {
-            val xs = if (n != 2) 0 until S else if (who == 0) 0 until 32 else 32 until S
-            fun dark(x: Int, y: Int) = at(x, y) ushr 24 == 255 && Color.red(at(x, y)) < 70 && Color.green(at(x, y)) < 60
-            fun eye(x: Int, y: Int) = dark(x, y) && (skin(at(x - 1, y)) || skin(at(x - 2, y))) &&
-                (skin(at(x + 1, y)) || skin(at(x + 2, y))) && (skin(at(x, y - 1)) || skin(at(x, y - 2)))
-            val eyeY = (20 until S - 4).firstOrNull { y -> xs.count { eye(it, y) } >= 2 } ?: return
-            val eyes = xs.filter { eye(it, eyeY) }
-            val mid = (eyes.first() + eyes.last()) / 2
-            box = Rect(mid - 8, eyeY - 10, mid + 9, eyeY + 6)
-            if (looking) {
-                val dx = ((lastX - (left + mid * cell)) / (cell * 8)).roundToInt().coerceIn(-1, 1)
-                if (dx != 0) {
-                    val face = at(eyes.first(), eyeY - 2).takeIf { skin(it) } ?: 0xFFFDD3AE.toInt()
-                    for (y in eyeY..eyeY + 1) for (x in eyes) if (dark(x, y)) put(x, y, face)
-                    for (y in eyeY..eyeY + 1) for (x in eyes) if (dark(x, y)) put(x + dx, y, at(x, y))
-                    src.indices.forEach { src[it] = grid[it] }
-                }
-            }
-        }
-        val head = box ?: return
-        if (u !in 0f..1f) return
-        val beat = if (sin(u * PI.toFloat() * 6) > 0) 1 else 0
-        val kind = if (asleep) 0 else reaction[who]
-        val dx = 3 * when (kind) { 2 -> beat * 2 - 1; 5, 7 -> beat; 9 -> -beat; else -> 0 }
-        val dy = (if (asleep) 2 else 3) * when (kind) { 0, 1, 4, 6, 8 -> -beat; 3 -> beat; else -> 0 }
-        // الواقف لوحده (المكتبة وصفحة جين) جسمه كله بينط ويتهز، من غير ما الأثاث يتحرك
-        if (n == 0 || n == 2) {
-            val xs = if (n == 0) 0 until 34 else if (who == 0) 0 until 32 else 32 until S
-            val wave = sin(u * PI.toFloat())
-            val jump = when (kind) { 0, 6, 8 -> (wave * 6).roundToInt(); 1, 4, 9 -> (abs(sin(u * PI.toFloat() * 3)) * 4).roundToInt(); else -> 0 }
-            val shake = when (kind) { 2, 5, 7, 3 -> (sin(u * PI.toFloat() * 8) * 3 * wave).roundToInt(); 9 -> beat * 2 - 1; else -> 0 }
-            val now = grid.clone()
-            for (y in 0 until S) for (x in xs) put(x, y, 0)
-            for (y in 0 until S) for (x in xs) if (now[y * S + x] != 0 && x + shake in xs) put(x + shake, y - jump, now[y * S + x])
-            return
-        }
-        if (dx == 0 && dy == 0) return
-        for (y in head.top until head.bottom - 1) for (x in head.left until head.right) if (at(x, y) != 0) put(x, y, 0)
-        for (y in head.top until head.bottom) for (x in head.left until head.right) if (at(x, y) != 0) put(x + dx, y + dy, at(x, y))
+        val mid = left + cell * (if (n != 2) r.exactCenterX() else if (reactAt[1] > reactAt[0]) 48f else 16f)
+        val sleeping = n == 3 && lastFrame >= 168
+        bubble(canvas, time, mid, floorY - cell * (if (sleeping) 22 else 64 - r.top) - 8, cx * 2, real)
     }
 
     /** كل صفحة ليها نفس المدة. */

@@ -665,9 +665,11 @@ class IntroView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> { held = false; finger = null; onCard = false }
             MotionEvent.ACTION_UP -> {
+                val onArt = finger != null
                 held = false; finger = null; onCard = false
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
+                if (tap && onArt) art.tap(x, y)
                 if (done) {
                     if (tap && downY > controls) { buzz(); check() }
                     return true
