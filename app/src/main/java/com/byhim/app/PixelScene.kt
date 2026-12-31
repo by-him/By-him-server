@@ -744,7 +744,6 @@ class PixelScene(private val res: Resources) {
         }
 
         val enter = if (moving) ease((time - born) / 900f) else 1f
-        val hop = (time - jumpAt) / 500f
         val float = if (!moving) 0f else 0f -
             (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
