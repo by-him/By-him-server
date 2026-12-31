@@ -716,6 +716,7 @@ class PixelScene(private val res: Resources) {
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
+        val asleep = n == 3 && lastFrame >= 168
         for (who in 0..(if (n == 2) 1 else 0)) {
             val mid = left + cell * (if (n != 2) r.exactCenterX() else if (who == 0) 16f else 48f)
             val since2 = (time - reactAt[who]) / 1300f
