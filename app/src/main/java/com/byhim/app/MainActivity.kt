@@ -45,8 +45,13 @@ class MainActivity : Activity() {
         intro.onCheck = { updateManager.checkNow { intro.checked(it) } }
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
         intro.onEnter = {
+            // صورة آخر شاشة علشان تتكسر بيكسلات في الانتقال
+            val shot = runCatching {
+                android.graphics.Bitmap.createBitmap(intro.width, intro.height, android.graphics.Bitmap.Config.ARGB_8888)
+                    .also { intro.draw(android.graphics.Canvas(it)) }
+            }.getOrNull()
             intro.visibility = View.GONE
-            addContentView(StudentView(this), android.view.ViewGroup.LayoutParams(-1, -1))
+            addContentView(StudentView(this, shot), android.view.ViewGroup.LayoutParams(-1, -1))
         }
         showUpdated()
         if (state == null) updateFromNotification(intent)
@@ -105,7 +110,7 @@ class MainActivity : Activity() {
         welcome?.let { it.onSecondary(); return }
         if (updateManager.onBack()) return
         // Do not page through the intro hidden behind a forced update.
-        if (!updateManager.isShowing && intro.back()) return
+        if (!updateManager.isShowing && intro.visibility == View.VISIBLE && intro.back()) return
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 }

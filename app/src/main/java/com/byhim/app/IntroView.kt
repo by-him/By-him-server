@@ -112,6 +112,16 @@ class IntroView(context: Context) : View(context) {
     }
 
     var onEnter: () -> Unit = {}
+    private var readyAt = 0L
+    private val autoEnter = Runnable { if (isShown && (done || i == pages.size - 1)) check() else readyAt = 0L }
+    private fun stopAuto() { if (readyAt != 0L) { readyAt = 0L; removeCallbacks(autoEnter) } }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        // التايمر يبدأ من الأول لو صفحة التحديث غطّت المقدمة
+        if (visibility != VISIBLE && readyAt != 0L) removeCallbacks(autoEnter)
+        readyAt = 0L
+    }
 
     // مؤقتًا: مفيش بحث عن تحديث، الزرار بيتملي وبعدين ندخل
     private fun check() {
@@ -273,6 +283,10 @@ class IntroView(context: Context) : View(context) {
         val step = (time - last).coerceIn(0, 40) / 16.67f
         last = time
         val age = (time - born) / 1000f
+        // زرار الدخول بيتداس لوحده بعد ٥ ثواني
+        if ((done || i == pages.size - 1) && !checking) {
+            if (readyAt == 0L) { readyAt = time; postDelayed(autoEnter, 5000) }
+        } else stopAuto()
         val page = pages[i]
         // الشاشة تفضل منورة لحد ما الانترو تخلص، وبعدها ترجع لمدة الموبايل
         val awake = !done && i < pages.size - 1
