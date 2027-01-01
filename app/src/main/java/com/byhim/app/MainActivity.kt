@@ -44,6 +44,10 @@ class MainActivity : Activity() {
         updateManager.isBlocked = { welcome != null }
         intro.onCheck = { updateManager.checkNow { intro.checked(it) } }
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
+        intro.onEnter = {
+            intro.visibility = View.GONE
+            addContentView(StudentView(this), android.view.ViewGroup.LayoutParams(-1, -1))
+        }
         showUpdated()
         if (state == null) updateFromNotification(intent)
 

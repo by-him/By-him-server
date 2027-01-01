@@ -106,18 +106,20 @@ class IntroView(context: Context) : View(context) {
     private var notes: List<Pair<String, String>>? = readNotes()
     var onCheck: () -> Unit = {}
     private var checking = false
-    private var checkLabel = "دوّر على تحديث"
+    private var checkLabel = "ادخل"
     private val spin = object : Runnable {
         override fun run() { if (checking) { art.scatter(10f); invalidate(); postDelayed(this, 700) } }
     }
 
+    var onEnter: () -> Unit = {}
+
+    // مؤقتًا: مفيش بحث عن تحديث، الزرار بيتملي وبعدين ندخل
     private fun check() {
-        if (checking || checkLabel.startsWith("إنت")) return
-        checking = true; checkAt = now; answerAt = 0L; checkLabel = "بيدوّر…"; post(spin)
-        onCheck()
+        if (checking) return
+        checking = true; checkAt = now; answerFrom = 0f; answerAt = now; checkLabel = "بندخل…"; post(spin)
+        postDelayed({ checking = false; removeCallbacks(spin); onEnter() }, 1600)
     }
 
-    /** The search stays visible long enough to be seen, and says what it found. */
     fun checked(result: Int) {
         answerFrom = checkFill(); answerAt = now
         postDelayed({

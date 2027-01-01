@@ -6,7 +6,6 @@ import kotlin.math.*
 
 private const val S = 64
 private const val TOUCH_DELAY = 1000L
-private const val FALL = 1600L
 
 /** مشاهد المقدمة: فريمات بيكسل جاهزة بتتقدّم لوحدها، وبتتفك وتتجمع بين الصفحات. */
 class PixelScene(private val res: Resources) {
@@ -202,11 +201,43 @@ class PixelScene(private val res: Resources) {
     private var holdFrom = 0L; private var noteAt = -10000L; private var note = 1; private var tapX = 0f
     private var combo = 0; private var blocked = false; private var burst = false
     private val body = BooleanArray(S * S); private val back = IntArray(S * S)
+    // سكربت المشاهد: (زمن، يمين، فوق، عرض، طول، ميل، علامة) لكل صفحة ولكل ضغطة
+    private val scripts = arrayOf(
+        arrayOf(
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,110f,0f,0f,1.12f,0.86f,0f,1f,300f,0f,5f,0.9f,1.12f,0f,1f,480f,0f,0f,1.14f,0.84f,0f,1f,620f,0f,1f,0.97f,1.03f,0f,1f,850f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,2f,350f,2f,0f,1f,1f,10f,2f,1100f,2f,0f,1f,1f,12f,2f,1500f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,6f,100f,-1f,0f,1.06f,0.95f,-4f,6f,220f,1f,0f,1f,1f,4f,6f,340f,-1f,0f,1f,1f,-3f,6f,460f,1f,0f,1f,1f,3f,6f,580f,-1f,0f,1f,1f,0f,6f,900f,0f,0f,1f,1f,0f,6f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,120f,0f,0f,1.15f,0.85f,0f,1f,450f,0f,3f,0.92f,1.1f,-8f,4f,800f,0f,0f,1.08f,0.92f,8f,4f,1150f,0f,0f,1f,1f,-6f,4f,1500f,0f,0f,1f,1f,3f,4f,2000f,0f,0f,1f,1f,0f,0f)),
+        arrayOf(
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,120f,0f,0f,1.1f,0.9f,0f,1f,300f,0f,3f,0.94f,1.08f,-5f,1f,520f,0f,0f,1.07f,0.93f,0f,1f,800f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,2f,400f,4f,1f,1f,1f,-7f,2f,1000f,4f,0f,1f,1f,0f,2f,1600f,0f,0f,1f,1f,0f,2f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,6f,200f,0f,2f,0.95f,1.06f,0f,6f,300f,0f,0f,1.15f,0.85f,0f,6f,500f,0f,2f,0.95f,1.06f,0f,6f,600f,0f,0f,1.15f,0.85f,0f,6f,900f,0f,0f,1f,1f,0f,6f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,120f,0f,0f,1.15f,0.85f,0f,1f,450f,0f,3f,0.92f,1.1f,-8f,4f,800f,0f,0f,1.08f,0.92f,8f,4f,1150f,0f,0f,1f,1f,-6f,4f,1500f,0f,0f,1f,1f,3f,4f,2000f,0f,0f,1f,1f,0f,0f)),
+        arrayOf(
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,110f,0f,0f,1.12f,0.86f,0f,1f,300f,0f,5f,0.9f,1.12f,0f,1f,480f,0f,0f,1.14f,0.84f,0f,1f,620f,0f,1f,0.97f,1.03f,0f,1f,850f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,2f,300f,-1f,0f,1f,1f,-9f,2f,700f,1f,0f,1f,1f,9f,2f,1200f,0f,0f,1f,1f,0f,2f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,6f,100f,-2f,0f,1.06f,0.95f,-4f,6f,220f,2f,0f,1f,1f,4f,6f,340f,-2f,0f,1f,1f,-3f,6f,460f,2f,0f,1f,1f,3f,6f,580f,-1f,0f,1f,1f,0f,6f,900f,0f,0f,1f,1f,0f,6f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,0f,180f,0f,3f,0.94f,1.08f,-6f,0f,360f,0f,0f,1.08f,0.92f,0f,0f,540f,0f,3f,0.94f,1.08f,6f,0f,720f,0f,0f,1.08f,0.92f,0f,0f,1300f,0f,0f,1f,1f,0f,0f)),
+        arrayOf(
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,150f,0f,0f,1.12f,0.82f,0f,1f,550f,0f,0f,1.12f,0.84f,0f,1f,900f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,2f,600f,0f,0f,0.9f,1.16f,-4f,2f,1100f,0f,0f,0.9f,1.16f,4f,2f,1450f,0f,0f,1.06f,0.94f,0f,2f,1700f,0f,0f,1f,1f,0f,-1f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,6f,100f,-1f,0f,1.06f,0.95f,-4f,6f,220f,1f,0f,1f,1f,4f,6f,340f,-1f,0f,1f,1f,-3f,6f,460f,1f,0f,1f,1f,3f,6f,580f,-1f,0f,1f,1f,0f,6f,900f,0f,0f,1f,1f,0f,6f),
+            floatArrayOf(0f,0f,0f,1f,1f,0f,1f,120f,0f,0f,1.15f,0.85f,0f,1f,450f,0f,3f,0.92f,1.1f,-8f,4f,800f,0f,0f,1.08f,0.92f,8f,4f,1150f,0f,0f,1f,1f,-6f,4f,1500f,0f,0f,1f,1f,3f,4f,2000f,0f,0f,1f,1f,0f,0f)))
+    private var dur = 0L; private var lastMark = -1; private var markAt = 0L
+    private val pose = FloatArray(7)
+    private fun pose(k: FloatArray, t: Float) {
+        var i = 0
+        while (i + 14 < k.size && t >= k[i + 7]) i += 7
+        val u = ((t - k[i]) / (k[i + 7] - k[i])).coerceIn(0f, 1f)
+        val e = u * u * (3 - 2 * u)
+        for (j in 1..5) pose[j] = k[i + j] + (k[i + 7 + j] - k[i + j]) * e
+        pose[6] = if (t < k[k.size - 7]) k[i + 6] else -1f
+    }
     private fun asleep() = page == 3 && lastFrame >= 168
 
     fun tap(x: Float, y: Float) {
         val time = android.os.SystemClock.uptimeMillis()
-        if (page < 0 || time - arrived < TOUCH_DELAY || time - fallAt < FALL || (page == 2 && time - slapAt < 1900)) return
+        if (page < 0 || time - arrived < TOUCH_DELAY || time - fallAt < dur || (page == 2 && time - slapAt < 1900)) return
         tapX = x; noteAt = time; lastX = x; lastY = y
         if (page >= 4) { note = 1; return }
         if (asleep()) { note = 5; return }
@@ -217,8 +248,9 @@ class PixelScene(private val res: Resources) {
         // 1 يتخض وينط، 2 يستغرب، 3 يتضايق ويتهز، 4 يتفرتك ويتلم ويدوخ. بعد 5 ثواني هدوء يبدأ من الأول
         combo = if (time - fallAt < 5000 && who == fallWho) combo % 4 + 1 else 1
         fallAt = time; fallWho = who
-        lookUntil = time + FALL + 1500
-        if (combo == 4) burst = true
+        lookUntil = time + dur + 1500
+        burst = combo == 4 && page != 2
+        dur = scripts[page][combo - 1].let { it[it.size - 7] }.toLong()
         onBuzz?.invoke()
     }
 
@@ -650,7 +682,7 @@ class PixelScene(private val res: Resources) {
         gesture(time, finger)
         if (n == 2 && mood == Mood.DIZZY && time - slapAt > 2100) { slapAt = time; slapHit = false }
         val slapping = n == 2 && time - slapAt < 1900
-        busy = slapping || time - fallAt < FALL || (if (n >= 4) mood != Mood.CALM else time < lookUntil || finger != null)
+        busy = slapping || time - fallAt < dur || (if (n >= 4) mood != Mood.CALM else time < lookUntil || finger != null)
         // القصة مكمّلة وانت لامس الشاشة، علشان المشهد يفضل حي
         lastEyeX = cx
         wind += ((if (finger != null) (finger.x - cx) / width * 2f else 0f) - wind) * .08f
@@ -697,7 +729,7 @@ class PixelScene(private val res: Resources) {
         }
         if (n < 4) {
         val count = sheet(n).width / S
-        val falling = time - fallAt < FALL
+        val falling = time - fallAt < dur
         if (finger == null) holdFrom = 0L else if (holdFrom == 0L) holdFrom = time
         // يقف ويبص: القصة بتقف مكانها وتكمل من نفس الفريم
         if ((finger != null || falling) && !asleep() && !slapping) paused += delta
@@ -748,24 +780,29 @@ class PixelScene(private val res: Resources) {
             (1 - enter) * cell * 26
         val dt = step.coerceAtMost(2f)
         val t0 = (time - fallAt).toFloat()
-        val u = (t0 / 700f).coerceIn(0f, 1f)
-        val fade = 1f - u
         val center = left + cell * (when { n == 2 -> if (fallWho == 0) 16f else 48f; n == 0 -> 22f; else -> 32f })
-        val hop = if (combo == 1 && u < 1f) sin(u * PI.toFloat()) * cell * 4 else 0f
-        val shake = if (combo == 3) sin(t0 / 35f) * cell * 1.6f * fade else 0f
-        val lean = if (combo == 2) sin(u * PI.toFloat()) * 7f else if (combo == 4) sin(t0 / 110f) * 6f * (1f - (t0 / FALL).coerceIn(0f, 1f)) else 0f
-        // ضغطة: ينضغط لحظة وهو نازل
-        val squash = if (combo == 1 && u < 1f) 1f - .1f * sin(u * 2 * PI.toFloat()) else 1f
-        val disturbed = finger != null || t0 < FALL || ox.any { abs(it) > .5f }
+        val playing = t0 < dur && n in 0..3
+        if (playing) pose(scripts[n][combo - 1], t0) else { pose.fill(0f); pose[3] = 1f; pose[4] = 1f; pose[6] = -1f }
+        val away = if (tapX < center) 1f else -1f
+        val hop = pose[2] * cell
+        val disturbed = finger != null || playing || ox.any { abs(it) > .5f }
         if (disturbed) for (i in grid.indices) if (back[i] ushr 24 != 0) {
             paint.color = back[i]; paint.alpha = (real * 255).toInt()
             val rx = left + (i % S) * cell; val ry = top + (i / S) * cell + float
             canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
         }
         val radius = cell * 7
+        // الثابت الأول، وبعدين الشخصية بتحويلة واحدة فوقه
+        for (pass in 0..1) {
+        canvas.save()
+        if (pass == 1 && playing) {
+            canvas.translate(pose[1] * away * cell, -hop)
+            canvas.rotate(pose[5] * away, center, floorY)
+            canvas.scale(pose[3], pose[4], center, floorY)
+        }
         for (i in grid.indices) {
             var rx = left + (i % S) * cell; var ry = top + (i / S) * cell + float
-            if (body[i]) {
+            if (pass == 0 && body[i]) {
                 // تهرب من الصباع وترجع بزنبرك
                 if (finger != null) {
                     val dx = rx + ox[i] - finger.x; val dy = ry + oy[i] - finger.y
@@ -779,32 +816,34 @@ class PixelScene(private val res: Resources) {
                     vx[i] += dx / d * f; vy[i] += dy / d * f
                 }
             }
+            if (pass == 0) {
             vx[i] = (vx[i] - ox[i] * .1f * dt) * .8f; vy[i] = (vy[i] - oy[i] * .1f * dt) * .8f
             ox[i] += vx[i] * dt; oy[i] += vy[i] * dt
+            }
             val c = litColor[i]
             if (c ushr 24 == 0) continue
             rx += ox[i]; ry += oy[i]
             paint.color = c; paint.alpha = (real * (c ushr 24)).toInt()
-            if (body[i] && t0 < FALL) {
-                canvas.save()
-                canvas.translate(shake, -hop)
-                canvas.rotate(lean, center, floorY)
-                canvas.scale(2f - squash, squash, center, floorY)
-                canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
-                canvas.restore()
-            } else canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
+            if (body[i] != (pass == 1)) continue
+            canvas.drawRect(rx, ry, rx + cell, ry + cell, paint)
+        }
+        canvas.restore()
         }
         burst = false
         val held = if (holdFrom == 0L) 0L else time - holdFrom
         val mark = when {
             asleep() -> if (finger != null || time - noteAt < 1200) 5 else -1
-            t0 < 900 -> intArrayOf(1, 2, 6, 4)[(combo - 1).coerceIn(0, 3)]
+            pose[6] >= 0f -> pose[6].toInt()
             held > 2000 -> 0
             held > 250 -> 2
             time - noteAt < 1000 && note == 2 -> 2
             else -> -1
         }
-        if (mark >= 0) emote(canvas, mark, center, floorY - cell * (if (asleep()) 22 else 40) - hop, cell * 1.6f, real)
+        // العلامة بتطلع بنطة صغيرة مش مرة واحدة
+        if (mark != lastMark) { lastMark = mark; markAt = time }
+        val m = ((time - markAt) / 220f).coerceIn(0f, 1f)
+        val pop = m + sin(m * PI.toFloat()) * .35f
+        if (mark >= 0) emote(canvas, mark, center, floorY - cell * (if (asleep()) 22 else 40) - hop, cell * 1.6f * pop, real)
     }
 
     /** كل صفحة ليها نفس المدة. */
