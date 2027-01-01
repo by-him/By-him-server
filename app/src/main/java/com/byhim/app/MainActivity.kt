@@ -46,17 +46,7 @@ class MainActivity : Activity() {
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
         intro.onEnter = {
             intro.visibility = View.GONE
-            val full = android.view.ViewGroup.LayoutParams(-1, -1)
-            if (getSharedPreferences("byhim_student", MODE_PRIVATE).contains("qr")) {
-                addContentView(StudentView(this), full)
-            } else {
-                var entry: EntryView? = null
-                entry = EntryView(this) {
-                    (entry?.parent as? android.view.ViewGroup)?.removeView(entry)
-                    addContentView(StudentView(this), full)
-                }
-                addContentView(entry, full)
-            }
+            addContentView(StudentView(this), android.view.ViewGroup.LayoutParams(-1, -1))
         }
         showUpdated()
         if (state == null) updateFromNotification(intent)

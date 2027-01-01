@@ -3,85 +3,106 @@ package com.byhim.app
 import android.app.Activity
 import android.content.ContentValues
 import android.graphics.*
+import android.graphics.drawable.GradientDrawable
 import android.provider.MediaStore
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
 private const val DB = "https://omqr-8a2ba-default-rtdb.firebaseio.com/appStudents"
-private val GOLD = 0xFFE8B84B.toInt()
-private val GREEN = 0xFF0E4A45.toInt()
-
-private data class Student(val code: String, val name: String, val grade: String)
 
 /** كارنيه الطالب: مسح أو تسجيل، وبعدين تحقق من الداتا بيز. */
 class StudentView(private val activity: Activity) : FrameLayout(activity) {
-    private val card = CardFace()
-    private val status = label("امسح الكارنيه، أو سجّل لو أنت جديد")
-    private val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val prefs = activity.getSharedPreferences("byhim_student", 0)
     private val d = resources.displayMetrics.density
+    private val stage = CardStage(activity)
+    private val title = label(20f, 700, Color.WHITE)
+    private val status = label(13f, 400, 0xFFAAAAAA.toInt())
+    private val actions = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
     init {
         isClickable = true
-        addView(object : View(activity) {
-            private var back: Bitmap? = null
-            override fun onDraw(c: Canvas) {
-                val b = back ?: PixelBack.make(resources, width.toFloat(), height.toFloat(), GREEN).also { back = it }
-                c.drawBitmap(b, null, Rect(0, 0, width, height), null)
-                c.drawColor(0xB0081412.toInt())
-            }
-        })
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = 420 * d
+            setGradientCenter(.5f, .3f)
+            colors = intArrayOf(0xFF242424.toInt(), 0xFF050505.toInt())
+        }
         val column = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setGravity(Gravity.CENTER)
-            setPadding(dp(24), dp(48), dp(24), dp(32))
+            setPadding(0, dp(32), 0, dp(28))
         }
-        column.addView(card, LinearLayout.LayoutParams(-1, dp(210)))
-        column.addView(status)
-        column.addView(actions)
+        column.addView(stage, LinearLayout.LayoutParams(-1, dp(390)))
+        val panel = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), 0, dp(24), 0)
+            addView(title); addView(status); addView(actions)
+        }
+        column.addView(panel)
         addView(ScrollView(activity).apply { isFillViewport = true; addView(column) })
         val saved = prefs.getString("qr", null)
         if (saved != null) verify(saved) else home()
     }
 
     private fun dp(v: Int) = (v * d).toInt()
-    private fun label(t: String) = TextView(activity).apply {
-        text = t; setTextColor(Color.WHITE); textSize = 16f; setGravity(Gravity.CENTER)
-        setPadding(0, (20 * resources.displayMetrics.density).toInt(), 0, 20)
+
+    private fun label(size: Float, weight: Int, color: Int) = TextView(activity).apply {
+        textSize = size; typeface = resources.readex(weight); setTextColor(color); gravity = Gravity.CENTER
+        setPadding(0, 0, 0, (8 * resources.displayMetrics.density).toInt())
     }
-    private fun button(t: String, run: () -> Unit) {
-        actions.addView(Button(activity).apply { text = t; setOnClickListener { Buzz.tap(activity); run() } })
+
+    private fun say(head: String, text: String = "") { title.text = head; status.text = text }
+
+    private fun button(t: String, main: Boolean = true, run: () -> Unit) {
+        val view = TextView(activity).apply {
+            text = t; textSize = 15f; typeface = resources.readex(700); gravity = Gravity.CENTER
+            setTextColor(if (main) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = 16 * d
+                setColor(if (main) Color.WHITE else 0xFF1A1A1A.toInt())
+            }
+            setOnClickListener { Buzz.tap(activity); run() }
+        }
+        actions.addView(view, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(10) })
     }
+
+    private fun stageHeight(v: Int) { stage.layoutParams = stage.layoutParams.apply { height = dp(v) } }
 
     private fun home() {
         actions.removeAllViews()
-        button("امسح الكارنيه") {
-            GmsBarcodeScanning.getClient(activity).startScan()
-                .addOnSuccessListener { verify(it.rawValue.orEmpty()) }
-                .addOnFailureListener { status.text = "الماسح مش شغال دلوقتي، جرّب تاني" }
-        }
-        button("أنا طالب جديد") { register() }
+        stageHeight(390)
+        stage.reset()
+        say("أهلًا بيك في BY HIM", "امسح الكارنيه، أو سجّل لو أنت جديد")
+        button("امسح الكارنيه") { scan() }
+        button("أنا طالب جديد", false) { register() }
+    }
+
+    private fun scan() {
+        GmsBarcodeScanning.getClient(activity).startScan()
+            .addOnSuccessListener { verify(it.rawValue.orEmpty()) }
+            .addOnFailureListener { status.text = "الماسح مش شغال دلوقتي، جرّب تاني" }
     }
 
     private fun register() {
         actions.removeAllViews()
-        status.text = "أنت جديد، سجّل الأول"
+        stage.reset()
+        stageHeight(250)
+        say("طالب جديد", "سجّل وهنعملك كارنيه")
         fun field(h: String, type: Int) = EditText(activity).apply {
-            hint = h; inputType = type; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY)
+            hint = h; inputType = type; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            typeface = resources.readex(400)
             actions.addView(this)
         }
         val name = field("الاسم", InputType.TYPE_CLASS_TEXT)
         val phone = field("رقم الموبايل", InputType.TYPE_CLASS_PHONE)
+        val parent = field("موبايل ولي الأمر (اختياري)", InputType.TYPE_CLASS_PHONE)
         val grades = listOf("أولى ثانوي", "تانية عام", "تانية بكالوريا", "تالتة ثانوي")
         val grade = RadioGroup(activity)
         grades.forEachIndexed { i, g -> grade.addView(RadioButton(activity).apply { id = i + 1; text = g; setTextColor(Color.WHITE) }) }
@@ -90,18 +111,31 @@ class StudentView(private val activity: Activity) : FrameLayout(activity) {
         button("سجّل") {
             val n = name.text.toString().trim().replace("|", " ")
             val p = phone.text.toString().trim()
-            if (n.length < 3 || !p.matches(Regex("01\\d{9}"))) { status.text = "اكتب الاسم ورقم موبايل صحيح"; return@button }
+            val pp = parent.text.toString().trim()
+            val mobile = Regex("01\\d{9}")
+            if (n.length < 3 || !p.matches(mobile) || (pp.isNotEmpty() && !pp.matches(mobile))) {
+                status.text = "اكتب الاسم ورقم موبايل صحيح"; return@button
+            }
             val code = (10000000 + java.security.SecureRandom().nextInt(90000000)).toString()
-            val body = JSONObject().put("name", n).put("phone", p).put("grade", grades[grade.checkedRadioButtonId - 1])
+            val g = grades[grade.checkedRadioButtonId - 1]
+            val body = JSONObject().put("name", n).put("phone", p).put("grade", g)
                 .put("createdAt", JSONObject().put(".sv", "timestamp"))
+            if (pp.isNotEmpty()) body.put("parentPhone", pp)
             status.text = "بنسجّلك…"
             actions.visibility = View.INVISIBLE
             request("$DB/$code.json", body.toString()) { ok ->
                 actions.visibility = View.VISIBLE
-                if (ok != null) verify("BYHIM|$code|$n") else status.text = "التسجيل ما تمش، راجع النت"
+                if (ok == null) { status.text = "التسجيل ما تمش، راجع النت"; return@request }
+                val qr = "BYHIM|$code|$n"
+                prefs.edit().putString("qr", qr).apply()
+                actions.removeAllViews()
+                stageHeight(390)
+                say("", "بنطبع الكارنيه…")
+                val card = CardData(n, "حساب موثّق", g, code, p, pp, qr)
+                stage.play(stage.intro() + stage.printNew(card) + stage.stamp(Seal.OK)) { welcome(n) }
             }
         }
-        button("رجوع") { status.text = "امسح الكارنيه، أو سجّل لو أنت جديد"; home() }
+        button("رجوع", false) { home() }
     }
 
     /** body = null يعني قراءة، غير كده كتابة. النتيجة null لو فشل. */
@@ -121,35 +155,83 @@ class StudentView(private val activity: Activity) : FrameLayout(activity) {
     }
 
     private fun verify(qr: String) {
+        actions.removeAllViews()
+        stageHeight(390)
+        stage.reset()
         val parts = qr.split("|")
         if (parts.size != 3 || parts[0] != "BYHIM" || !parts[1].matches(Regex("\\d{8}"))) {
-            status.text = "ده مش كارنيه BY HIM"; home(); return
+            say("", "بنقرا الكارنيه…")
+            stage.play(stage.intro() + stage.scanQr()) { reject() }
+            return
         }
+        say("", "بنمسح الكارنيه…")
+        var answer: String? = null
+        var answered = false
+        var scanned = false
+        fun finish() { if (answered && scanned) result(qr, parts, answer) }
+        request("$DB/${parts[1]}.json", null) { answer = it; answered = true; finish() }
+        stage.play(stage.intro() + stage.scanQr()) { scanned = true; finish() }
+    }
+
+    private fun result(qr: String, parts: List<String>, text: String?) {
+        if (text == null) {
+            stage.play(stage.readData(CardData("مستني النت", "ما قدرناش نتأكد", qr = qr)) + stage.stamp(Seal.OFFLINE)) {
+                say("مفيش اتصال", "افتح النت وجرّب تاني")
+                button("جرّب تاني") { verify(qr) }
+            }
+            return
+        }
+        if (text.trim() == "null") { unknown(); return }
+        val j = runCatching { JSONObject(text) }.getOrNull()
+        if (j == null || j.optString("name") != parts[2]) { reject(); return }
+
+        val stopped = j.optBoolean("stopped")
+        val card = CardData(parts[2], if (stopped) "الحساب موقوف مؤقتًا" else "حساب موثّق",
+            j.optString("grade"), parts[1], j.optString("phone"), j.optString("parentPhone"), qr)
+        prefs.edit().putString("qr", qr).apply()
+        status.text = "بنقرا البيانات…"
+        stage.play(stage.readData(card) + stage.stamp(if (stopped) Seal.STOP else Seal.OK)) {
+            Buzz.done(activity)
+            if (stopped) {
+                say("حسابك موقوف", "كلّم الأستاذ علشان يرجّعه")
+                button("جرّب تاني") { verify(qr) }
+            } else welcome(parts[2])
+        }
+    }
+
+    private fun welcome(name: String) {
         actions.removeAllViews()
-        status.text = "بنطابق الكارنيه مع قاعدة البيانات…"
-        request("$DB/${parts[1]}.json", null) { text ->
-            if (text == null) {
-                status.text = "مفيش نت"; button("جرّب تاني") { verify(qr) }; return@request
-            }
-            val j = runCatching { JSONObject(text) }.getOrNull()
-            if (j == null || j.optString("name") != parts[2]) {
-                prefs.edit().remove("qr").apply()
-                status.text = "الكارنيه مش مطابق. أنت جديد؟ سجّل الأوان"; home(); return@request
-            }
-            prefs.edit().putString("qr", qr).apply()
-            card.reveal(Student(parts[1], parts[2], j.optString("grade")), qr)
-            status.text = "✓ الكود   ✓ الاسم   ✓ الصف"
-            if (android.os.Build.VERSION.SDK_INT >= 29) button("احفظ الكارنيه في الصور") { save() }
-            button("ادخل") {
-                actions.removeAllViews()
-                status.text = "أهلاً ${parts[2]}. الصفحة الرئيسية هي الخطوة الجاية"
-            }
+        say("تم التحقق يا ${name.substringBefore(' ')}", "بياناتك كلها مطابقة")
+        button("ادخل") {
+            actions.removeAllViews()
+            say("أهلاً $name", "الصفحة الرئيسية هي الخطوة الجاية")
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) button("احفظ الكارنيه في الصور", false) { save() }
+    }
+
+    /** الكارنيه سليم الشكل بس مفيش حساب بيه. */
+    private fun unknown() {
+        prefs.edit().remove("qr").apply()
+        say("", "بندور على حسابك…")
+        val blank = CardData("اسمك هنا", "كارنيه جديد")
+        stage.play(stage.searching() + stage.printNew(blank) + stage.stamp(Seal.NEW)) {
+            say("كارنيهك الجديد جاهز", "مفيش حساب بالكارنيه ده، كمّل بياناتك علشان تفعّله")
+            button("كمّل التسجيل") { register() }
+            button("رجوع", false) { home() }
+        }
+    }
+
+    private fun reject() {
+        prefs.edit().remove("qr").apply()
+        stage.play(stage.readData(CardData("بيانات غير مطابقة", "الكارنيه مرفوض")) + stage.stamp(Seal.BAD)) {
+            say("الكارنيه ده مش صحيح", "امسح الكارنيه الأصلي أو كلّم الأستاذ")
+            button("امسح تاني") { home(); scan() }
+            button("رجوع", false) { home() }
         }
     }
 
     private fun save() {
-        val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
-        card.draw(Canvas(bitmap))
+        val bitmap = stage.snapshot()
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "byhim-card.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
@@ -159,55 +241,5 @@ class StudentView(private val activity: Activity) : FrameLayout(activity) {
             activity.contentResolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }.isSuccess
         status.text = if (ok) "الكارنيه اتحفظ" else "ما اتحفظش"
-    }
-
-    private inner class CardFace : View(activity) {
-        private var student: Student? = null
-        private var code: Bitmap? = null
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        fun reveal(s: Student, qr: String) {
-            val m = QRCodeWriter().encode(qr, BarcodeFormat.QR_CODE, 240, 240, mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.MARGIN to 1))
-            val b = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
-            for (x in 0 until 240) for (y in 0 until 240) b.setPixel(x, y, if (m.get(x, y)) Color.BLACK else Color.WHITE)
-            // الكارت يلف: الشعار يختفي والبيانات تظهر
-            animate().rotationY(90f).setDuration(250).withEndAction {
-                student = s; code = b; invalidate(); rotationY = -90f
-                animate().rotationY(0f).setDuration(250).start()
-            }.start()
-        }
-
-        private fun text(c: Canvas, t: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align) {
-            paint.style = Paint.Style.FILL; paint.color = color; paint.textSize = size * d; paint.textAlign = align
-            paint.typeface = Typeface.DEFAULT_BOLD
-            c.drawText(t, x, y, paint)
-        }
-
-        override fun onDraw(c: Canvas) {
-            val w = width.toFloat(); val h = height.toFloat()
-            val shape = Path().apply { addRoundRect(0f, 0f, w, h, 22 * d, 22 * d, Path.Direction.CW) }
-            c.clipPath(shape)
-            c.drawColor(if (student == null) GREEN else 0xFF101312.toInt())
-            val wave = Path().apply {
-                if (student == null) { moveTo(w * .62f, h); cubicTo(w * .82f, h * .95f, w * .74f, h * .6f, w, h * .42f); lineTo(w, h) }
-                else { moveTo(0f, 0f); lineTo(w * .36f, 0f); cubicTo(w * .55f, h * .35f, w * .22f, h * .65f, w * .42f, h); lineTo(0f, h) }
-                close()
-            }
-            paint.style = Paint.Style.FILL; paint.color = if (student == null) GOLD else GREEN
-            c.drawPath(wave, paint)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d; paint.color = GOLD
-            c.drawPath(wave, paint)
-            val s = student
-            if (s == null) {
-                text(c, "BY HIM", w / 2, h * .52f, 38f, GOLD, Paint.Align.CENTER)
-                text(c, "كارنيه الطالب", w / 2, h * .68f, 14f, Color.WHITE, Paint.Align.CENTER)
-            } else {
-                text(c, "BY HIM", w * .18f, h * .24f, 18f, GOLD, Paint.Align.CENTER)
-                code?.let { c.drawBitmap(it, null, RectF(w * .04f, h * .40f, w * .04f + h * .48f, h * .88f), null) }
-                text(c, s.name, w * .95f, h * .30f, 17f, Color.WHITE, Paint.Align.RIGHT)
-                text(c, s.grade, w * .95f, h * .48f, 13f, GOLD, Paint.Align.RIGHT)
-                text(c, s.code, w * .95f, h * .72f, 15f, Color.WHITE, Paint.Align.RIGHT)
-            }
-        }
     }
 }
