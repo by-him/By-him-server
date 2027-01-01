@@ -21,17 +21,17 @@ class StudentView(activity: Activity, from: Bitmap?, spot: android.graphics.Rect
         stage.onButton = { kind ->
             when (kind) {
                 Kind.OK -> stage.say("الصفحة الرئيسية هي الخطوة الجاية")
-                Kind.NEW -> showSoon()
+                Kind.NEW -> showRegister()
                 else -> check()
             }
         }
         check()
     }
 
-    private fun showSoon() {
-        val soon = SoonView(context)
-        soon.onClose = { removeView(soon) }
-        addView(soon, LayoutParams(-1, -1))
+    private fun showRegister() {
+        val reg = RegisterView(context)
+        reg.onClose = { removeView(reg) }
+        addView(reg, LayoutParams(-1, -1))
     }
 
     private fun check() {
