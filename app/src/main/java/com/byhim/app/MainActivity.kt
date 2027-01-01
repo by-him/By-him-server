@@ -45,13 +45,10 @@ class MainActivity : Activity() {
         intro.onCheck = { updateManager.checkNow { intro.checked(it) } }
         updateManager.onShow = { it?.let { v -> addContentView(v, android.view.ViewGroup.LayoutParams(-1, -1)) } }
         intro.onEnter = {
-            // صورة آخر شاشة علشان تتكسر بيكسلات في الانتقال
-            val shot = runCatching {
-                android.graphics.Bitmap.createBitmap(intro.width, intro.height, android.graphics.Bitmap.Config.ARGB_8888)
-                    .also { intro.draw(android.graphics.Canvas(it)) }
-            }.getOrNull()
+            val shot = intro.shot()
+            val spot = intro.jinSpot()
             intro.visibility = View.GONE
-            addContentView(StudentView(this, shot), android.view.ViewGroup.LayoutParams(-1, -1))
+            addContentView(StudentView(this, shot, spot), android.view.ViewGroup.LayoutParams(-1, -1))
         }
         showUpdated()
         if (state == null) updateFromNotification(intent)

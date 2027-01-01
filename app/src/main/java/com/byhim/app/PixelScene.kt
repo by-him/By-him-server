@@ -300,8 +300,10 @@ class PixelScene(private val res: Resources) {
         val hop = if (mood == Mood.HAPPY) abs(sin((moodUntil - time) / 140f)) * 10 else 0f
         val l = dst.left + (x + shake) * px; val t = dst.top + (y - hop) * px
         val u = 2 * px // بيكسل JIN
+        jinRect.set(l, t, l + 20 * u, t + 39 * u)
+        if (hideJin) return
         bgPaint.alpha = (alpha * 255).toInt()
-        canvas.drawBitmap(art(id), null, RectF(l, t, l + 20 * u, t + 39 * u), bgPaint)
+        canvas.drawBitmap(art(id), null, jinRect, bgPaint)
         var dx = 0; var dy = 0
         if (mood == Mood.LOOK || mood == Mood.ASK) {
             dx = ((lastX - (l + 10 * u)) / (30 * px)).roundToInt().coerceIn(-2, 2)
@@ -466,6 +468,8 @@ class PixelScene(private val res: Resources) {
     /** رقم النسخة المتثبتة، بيتكتب على الرمل. */
     var version = ""
     private var beachAt = 0L
+    var hideJin = false
+    val jinRect = RectF()
     private val density = res.displayMetrics.density
     private fun snap(v: Float) = round(v * density) / density
     /** بيكسل المشهد = عدد صحيح من بيكسلات الشاشة، علشان المربعات تطلع متساوية. */

@@ -11,9 +11,9 @@ import kotlin.concurrent.thread
 private const val DB = "https://omqr-8a2ba-default-rtdb.firebaseio.com/appStudents"
 
 /** بعد المقدمة: يتأكد من الكارنيه المحفوظ ويشغّل الحركة المناسبة. */
-class StudentView(activity: Activity, from: Bitmap?) : FrameLayout(activity) {
+class StudentView(activity: Activity, from: Bitmap?, spot: android.graphics.RectF) : FrameLayout(activity) {
     private val prefs = activity.getSharedPreferences("byhim_student", 0)
-    private val stage = CardStage(activity, from)
+    private val stage = CardStage(activity, from, spot)
 
     init {
         isClickable = true

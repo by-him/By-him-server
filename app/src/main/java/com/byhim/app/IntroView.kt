@@ -143,7 +143,7 @@ class IntroView(context: Context) : View(context) {
             describe(); invalidate()
             if (result == 0) postDelayed({
                 checkLabel = "دوّر على تحديث"
-                if (!done && i == pages.size - 1) setDone(true) else invalidate()
+                invalidate()
             }, 1800)
         }, 1600)
     }
@@ -189,7 +189,7 @@ class IntroView(context: Context) : View(context) {
     }
 
     override fun performLongClick(): Boolean {
-        if (!done && i < pages.size - 1) setDone(true)
+        if (i < pages.size - 1) go(pages.size - 1)
         return true
     }
 
@@ -266,11 +266,21 @@ class IntroView(context: Context) : View(context) {
         morph.copyInto(morphFrom); prev = current; old = i; i = next; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate()
     }
 
-    private fun setDone(value: Boolean) { morph.copyInto(morphFrom); prev = current; old = i; done = value; progress = 0f; changed = now; art.scatter(12f); describe(); invalidate() }
+    /** صورة الشاشة من غير JIN، علشان الخلفية تختفي وهو يفضل مكانه. */
+    fun shot(): Bitmap? = runCatching {
+        art.hideJin = true
+        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
+    }.also { art.hideJin = false }.getOrNull()
+
+    /** مكان JIN على الشط ببيكسلات الشاشة. */
+    fun jinSpot() = RectF(art.jinRect).apply {
+        left *= d; top *= d; right *= d; bottom *= d
+        if (left < 0) offset(-left + 24 * d, 0f)
+    }
 
     /** زر الرجوع في الموبايل. */
     fun back(): Boolean {
-        if (done) setDone(false) else if (i > 0) go(i - 1) else return false
+        if (i > 0) go(i - 1) else return false
         return true
     }
 
@@ -398,7 +408,7 @@ class IntroView(context: Context) : View(context) {
         body(c, current, descTop, entry - .08f, false)
         c.restore(); c.restore()
 
-        if (!done) controls(c, time, age, step, barY) else doneButton(c, time, barY)
+        controls(c, time, age, step, barY)
         c.restore()
         val reading = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled
         val ready = if (changed == 0L) age > 1.35f else time - changed > PixelScene.TRANSITION
@@ -582,7 +592,10 @@ class IntroView(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         val show = enter * ((g - .75f) / .25f).coerceIn(0f, 1f)
         if (show > 0f) {
-            val label = if (last) checkLabel else stretch("التالي", BUTTON_STRETCH)
+            // عدّاد الدخول التلقائي
+            val left = if (readyAt == 0L) 0 else ceil((5000 - (time - readyAt)) / 1000f).toInt()
+            val label = if (!last) stretch("التالي", BUTTON_STRETCH)
+                else if (!checking && left > 0) "$checkLabel ($left)" else checkLabel
             val arrow = if (last) 0f else 32f
             bold.shader = null; bold.textAlign = Paint.Align.CENTER; bold.textSize = 30f
             bold.textSize = 30f * min(1f, max(1f, r.width() - 24 - arrow) / bold.measureText(label))
@@ -606,20 +619,6 @@ class IntroView(context: Context) : View(context) {
         }
         ripple(c, r, time)
         glass(c, ease((age - 2.05f) / .7f).takeIf { !last } ?: 0f)
-    }
-
-    /** صفحة "في البناء": من غير الزرار ده الطالب بيقف قدام شاشة مفيهاش أي حاجة يعملها. */
-    private fun doneButton(c: Canvas, time: Long, barY: Float) {
-        val a = ease((time - changed) / 700f)
-        val r = button.apply { set(12f, barY - 28, w - 12, barY + 28) }
-        paint.shader = null; paint.color = alpha(themeColor(pages.size), .4f * a)
-        c.drawRoundRect(r, 26f, 26f, paint)
-        c.save(); c.clipRect(r.right - r.width() * (if (checking) checkFill() else 1f), r.top, r.right, r.bottom)
-        paint.color = alpha(themeColor(pages.size), .85f * a); c.drawRoundRect(r, 26f, 26f, paint); c.restore()
-        semi.textSize = 14f; semi.shader = null; semi.textAlign = Paint.Align.CENTER
-        semi.color = alpha(Color.WHITE, a)
-        c.drawText(checkLabel, r.centerX(), barY + 5, semi)
-        ripple(c, r, time)
     }
 
     private val skip = RectF()
@@ -686,11 +685,7 @@ class IntroView(context: Context) : View(context) {
                 val dx = x - downX; val dy = y - downY
                 val tap = abs(dx) < 10 && abs(dy) < 10
                 if (tap && onArt) art.tap(x, y)
-                if (done) {
-                    if (tap && downY > controls) { buzz(); check() }
-                    return true
-                }
-                if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); setDone(true) }
+                if (tap && i < pages.size - 1 && skip.contains(downX, downY)) { buzz(); go(pages.size - 1) }
                 else if (abs(dx) > 40 && abs(dx) > abs(dy) && travel < abs(dx) * 1.6f) go(i + if (dx > 0) 1 else -1)
                 else if (tap && downY > controls) {
                     buzz()

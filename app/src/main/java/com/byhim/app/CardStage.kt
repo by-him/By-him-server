@@ -28,7 +28,7 @@ enum class Kind(val note: String, val title: String, val msg: String, val button
  * شاشة الدخول كلها: انتقال البيكسلات، JIN المتعجب، وبعدين حركة الكارنيه.
  * الحركة مرسومة على مقاس 360×760 وكل حالة محسوبة من الوقت.
  */
-class CardStage(context: Context, private var from: Bitmap?) : View(context) {
+class CardStage(context: Context, private var from: Bitmap?, private val spot: RectF) : View(context) {
     var onButton: (Kind) -> Unit = {}
 
     private var kind = Kind.NEW
@@ -47,7 +47,7 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
     private val bold = resources.readex(700)
     private val grain = BitmapShader(noise(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     private val qrBits = qr("BYHIM")
-    private val jin = BitmapFactory.decodeResource(resources, R.drawable.jin_lamp,
+    private val jin = BitmapFactory.decodeResource(resources, R.drawable.jin_sun,
         BitmapFactory.Options().apply { inScaled = false })
     private val cap = Path().apply {
         moveTo(50f, 8f); lineTo(98f, 32f); lineTo(50f, 56f); lineTo(2f, 32f); close()
@@ -94,74 +94,56 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
             if (flowAt == 0L) flowAt = now
             flow(c, now - flowAt)
         }
-        drawJin(c, t)
         c.restore()
-        shatter(c, t)
+        fadeBack(c, t)
+        drawJin(c, t)
         postInvalidateOnAnimation()
     }
 
     // ---------- الانتقال وJIN ----------
 
-    /** الشاشة القديمة بتتكسر بيكسلات وتطير من النص. */
-    private fun shatter(c: Canvas, t: Long) {
+    /** الخلفية بس هي اللي بتختفي في السواد. */
+    private fun fadeBack(c: Canvas, t: Long) {
         val old = from ?: return
-        if (t > SHATTER) { from = null; return }
-        val size = old.width / 12
-        if (size <= 0) return
-        val cx = old.width / 2f; val cy = old.height / 2f
-        val src = Rect(); val dst = RectF()
-        var y = 0
-        while (y < old.height) {
-            var x = 0
-            while (x < old.width) {
-                val mx = x + size / 2f; val my = y + size / 2f
-                // اللي قريب من النص بيطير الأول
-                val delay = hypot(mx - cx, my - cy) / hypot(cx, cy) * 300
-                val p = ((t - delay) / (SHATTER - 300f)).coerceIn(0f, 1f)
-                val e = p * p
-                val half = size / 2f * (1 - e)
-                val px = mx + (mx - cx) * e * 1.8f
-                val py = my + (my - cy) * e * 1.8f
-                src.set(x, y, x + size, y + size)
-                dst.set(px - half, py - half, px + half, py + half)
-                pixel.alpha = (255 * (1 - e)).toInt()
-                c.save(); c.rotate(e * 160 * (if ((x / size + y / size) % 2 == 0) 1 else -1), px, py)
-                c.drawBitmap(old, src, dst, pixel)
-                c.restore()
-                x += size
-            }
-            y += size
-        }
+        if (t >= FADE) { from = null; return }
+        pixel.alpha = (255 * (1 - seg(t, 150, FADE - 150))).toInt()
+        c.drawBitmap(old, 0f, 0f, pixel)
     }
 
-    /** JIN ينط، يتفاجئ لمدة ثانية، وبعدين يختفي لتحت. */
+    /** JIN ثابت مكانه، يتعجب، يبص حواليه، وبعدين يجري خايف. */
     private fun drawJin(c: Canvas, t: Long) {
-        if (t < 300 || t > INTRO + 250) return
-        val u = 5f
-        val inP = popCurve.getInterpolation(seg(t, 300, 500))
-        val out = seg(t, INTRO - 150, 400)
+        if (t >= INTRO) return
+        val u = spot.width() / 20f
         val surprised = t >= SURPRISE
         val since = (t - SURPRISE).coerceAtLeast(0L)
-        val hop = if (surprised && since < 420) sin(since / 420f * PI.toFloat()) * 46 else 0f
-        val shake = if (surprised && since < 600) sin(since / 22f) * 4 * (1 - since / 600f) else 0f
-        val left = 180f - 10 * u + shake
-        val top = 280f + (1 - inP) * 600 - hop + out * out * 620
+        val hop = if (surprised && since < 420) sin(since / 420f * PI.toFloat()) * 9 * u else 0f
+        val run = seg(t, RUN, INTRO - RUN)
+        val scared = t in (RUN - 250)..INTRO
+        val shake = if (scared) sin(t / 22f) * u * .6f else 0f
+        val left = spot.left + shake + run * run * (width - spot.left + 4 * u)
+        val top = spot.top - hop - if (run > 0f) abs(sin(t / 60f)) * 4 * u else 0f
         pixel.alpha = 255; pixel.isFilterBitmap = false
+        c.save()
+        if (run > 0f) c.rotate(12f, left + 10 * u, top + 39 * u)
         c.drawBitmap(jin, null, RectF(left, top, left + 20 * u, top + 39 * u), pixel)
-        fun dot(x: Int, y: Int, color: Int) {
-            fill(color); c.drawRect(left + x * u, top + y * u, left + (x + 1) * u, top + (y + 1) * u, paint)
+        // بيبص شمال وبعدين يمين
+        val look = when (t) { in 1500L until 1900L -> -1; in 1900L until 2300L -> 1; else -> 0 }
+        fun dot(x: Int, y: Int) {
+            fill(PURPLE)
+            c.drawRect(left + (x + look) * u, top + y * u, left + (x + look + 1) * u, top + (y + 1) * u, paint)
         }
         for (ex in intArrayOf(6, 11)) {
             if (surprised) for (i in 0..2) for (j in 0..3) {
-                if (!(i == 1 && (j == 1 || j == 2))) dot(ex + i, 6 + j, PURPLE)
-            } else for (i in 0..2) for (j in 0..1) dot(ex + i, 7 + j, PURPLE)
+                if (!(i == 1 && (j == 1 || j == 2))) dot(ex + i, 6 + j)
+            } else for (i in 0..2) for (j in 0..1) dot(ex + i, 7 + j)
         }
+        c.restore()
         if (surprised) {
             if (buzzed == 0) { buzzed = 1; Buzz.tap(context) }
-            val p = popCurve.getInterpolation(seg(t, SURPRISE, 300))
-            c.save(); c.translate(left + 20 * u, top - 10); c.scale(p, p)
+            val p = popCurve.getInterpolation(seg(t, SURPRISE, 300)) * u / 5f
+            c.save(); c.translate(left + 20 * u, top - 2 * u); c.scale(p, p)
             fill(Color.WHITE); c.drawRoundRect(-6f, -66f, 48f, 0f, 14f, 14f, paint)
-            text(c, "!", 21f, -16f, 44f, 0xFF2613BF.toInt(), Paint.Align.CENTER, bold)
+            text(c, if (look == 0) "!" else "?", 21f, -16f, 44f, 0xFF2613BF.toInt(), Paint.Align.CENTER, bold)
             c.restore()
         }
     }
@@ -243,7 +225,12 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
             !new && t < sealAt -> "بنقرا البيانات…"
             else -> ""
         }
-        if (caption.isNotEmpty()) text(c, caption, 180f, 695f, 15f, Color.WHITE, Paint.Align.CENTER, medium)
+        if (caption.isNotEmpty()) {
+            paint.textSize = 16f; paint.typeface = medium
+            val half = paint.measureText(caption) / 2 + 20
+            fill(0xE61A1A1A.toInt()); c.drawRoundRect(180f - half, 512f, 180f + half, 552f, 20f, 20f, paint)
+            text(c, caption, 180f, 538f, 16f, Color.WHITE, Paint.Align.CENTER, medium)
+        }
 
         if (t >= doneAt) drawSheet(c, sheetCurve.getInterpolation(seg(t, doneAt, 700))) else button.setEmpty()
         if (t >= sealAt) {
@@ -261,8 +248,8 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
         c.drawRoundRect(-side, top, 360 + side, bottom + 60, 30f, 30f, paint)
         fill(Color.WHITE); c.drawRect(22f - side, top, 338f + side, top + 2, paint)
         val title = if (kind == Kind.OK) "${kind.title} يا ${data.name.substringBefore(' ')}" else kind.title
-        text(c, title, 180f, top + 74, 20f, Color.WHITE, Paint.Align.CENTER, bold)
-        text(c, note ?: kind.msg, 180f, top + 98, 12f, 0xB3FFFFFF.toInt(), Paint.Align.CENTER)
+        text(c, title, 180f, top + 56, 22f, Color.WHITE, Paint.Align.CENTER, bold)
+        text(c, note ?: kind.msg, 180f, top + 88, 14f, 0xB3FFFFFF.toInt(), Paint.Align.CENTER)
         button.set(24f, top + 114, 336f, top + 164)
         fill(Color.WHITE); c.drawRoundRect(button, 16f, 16f, paint)
         text(c, kind.button, 180f, top + 145, 15f, 0xFF0B0B0B.toInt(), Paint.Align.CENTER, bold)
@@ -408,10 +395,10 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
         fill(Color.argb((190 * a).toInt(), 0, 0, 0)); c.drawRect(-400f, -400f, 760f, 1200f, paint)
         val scroll = 702f * rollCurve.getInterpolation((t / 2000f).coerceIn(0f, 1f))
         val widths = intArrayOf(120, 90, 140, 105, 130, 80, 115, 145, 95, 125, 100, 135, 85)
-        c.save(); c.clipRect(40f, 245f, 320f, 483f)
+        c.save(); c.clipRect(28f, 268f, 332f, 460f)
         for (i in 0..13) {
             val top = 337f + i * 54f - scroll
-            val edge = minOf(top + 23 - 245, 483 - (top + 23)) / 71f
+            val edge = minOf(top + 23 - 268, 460 - (top + 23)) / 50f
             val fade = (255 * a * edge.coerceIn(0f, 1f)).toInt()
             if (fade <= 0) continue
             fill(Color.argb(fade, 34, 34, 34)); c.drawRoundRect(40f, top, 320f, top + 46, 14f, 14f, paint)
@@ -491,9 +478,10 @@ class CardStage(context: Context, private var from: Bitmap?) : View(context) {
     }
 
     private companion object {
-        const val SHATTER = 1100L
-        const val SURPRISE = 900L
-        const val INTRO = 1900L
+        const val FADE = 900L
+        const val SURPRISE = 1000L
+        const val RUN = 2500L
+        const val INTRO = 3200L
         val PURPLE = 0xFF7B68EE.toInt()
     }
 }
