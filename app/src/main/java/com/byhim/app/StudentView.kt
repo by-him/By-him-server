@@ -19,9 +19,19 @@ class StudentView(activity: Activity, from: Bitmap?, spot: android.graphics.Rect
         isClickable = true
         addView(stage, LayoutParams(-1, -1))
         stage.onButton = { kind ->
-            if (kind == Kind.OK) stage.say("الصفحة الرئيسية هي الخطوة الجاية") else check()
+            when (kind) {
+                Kind.OK -> stage.say("الصفحة الرئيسية هي الخطوة الجاية")
+                Kind.NEW -> showSoon()
+                else -> check()
+            }
         }
         check()
+    }
+
+    private fun showSoon() {
+        val soon = SoonView(context)
+        soon.onClose = { removeView(soon) }
+        addView(soon, LayoutParams(-1, -1))
     }
 
     private fun check() {
