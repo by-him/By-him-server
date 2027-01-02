@@ -84,52 +84,65 @@ class RegisterView(context: Context) : FrameLayout(context) {
         clear()
         bg.wheel(true)
         body.space()
-        body.put(label("مذاكرتك،\nبشكل تاني", 30f, INK, true), 0)
-        body.put(label("كل اللي محتاجه في مكان واحد", 15f, GREY), 6)
+        body.put(label("مذاكرتك كلها في مكان واحد", 22f, INK, true).apply { textAlignment = TEXT_ALIGNMENT_CENTER }, 0)
+        body.put(label("ابدأ دلوقتي في دقيقة", 14f, GREY).apply { textAlignment = TEXT_ALIGNMENT_CENTER }, 6)
         body.put(button("تسجيل", 0xFF26262E.toInt(), 0xFF0B0B0F.toInt()) { openSheet(false) }, 24)
-        body.put(button("G   تسجيل بجوجل", 0xFF17C7F5.toInt(), 0xFF1456E8.toInt()) { openSheet(true) })
+        body.put(button("تسجيل بجوجل", 0xFF17C7F5.toInt(), 0xFF1456E8.toInt()) { openSheet(true) })
         rise()
     }
 
     // ---------- شيت الدخول ----------
-    private fun openSheet(google: Boolean) {
-        if (sheet != null) return
-        val shade = FrameLayout(context).apply { setBackgroundColor(0xB3000000.toInt()); isClickable = true; elevation = 12 * d }
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(20), dp(22), dp(28))
-            background = shape(Color.WHITE, r = 30)
+    private fun google(tap: () -> Unit) = button("", 0xFFFFFFFF.toInt(), fg = INK) { tap() }.apply {
+        text = android.text.SpannableString("المتابعة بجوجل  G").apply {
+            setSpan(android.text.style.ForegroundColorSpan(0xFF4285F4.toInt()), length - 1, length, 0)
         }
-        val head = LinearLayout(context)
-        head.addView(label(if (google) "الدخول بجوجل" else "تسجيل حساب", 17f, INK, true),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(label("✕", 16f, GREY).apply { setPadding(dp(10), 0, dp(10), 0); setOnClickListener { closeSheet() } })
-        box.put(head, 0)
-        box.addView(label("BY\nHIM", 13f, Color.WHITE, true).apply {
-            background = shape(INK, r = 16); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER
-        }, LinearLayout.LayoutParams(dp(60), dp(60)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(16) })
-        box.put(label("نسخة تجربة: مفيش حساب بيتعمل دلوقتي", 13f, GREY).apply { textAlignment = TEXT_ALIGNMENT_CENTER }, 12)
+        background = shape(Color.WHITE, r = 18).apply { setStroke(dp(1), 0xFFE2E2E8.toInt()) }
+    }
+
+    private fun openSheet(withGoogle: Boolean) {
+        if (sheet != null) return
+        val shade = FrameLayout(context).apply { setBackgroundColor(0x99000000.toInt()); isClickable = true }
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(12), dp(24), dp(24)); isClickable = true
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE); val r = 34 * d
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
+        box.addView(View(context).apply { background = shape(0xFFDCDCE2.toInt(), r = 3) },
+            LinearLayout.LayoutParams(dp(40), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        fun center(v: TextView, top: Int) { v.textAlignment = TEXT_ALIGNMENT_CENTER; box.put(v, top) }
+        center(label(if (withGoogle) "كمّل بحساب جوجل" else "اعمل حسابك", 24f, INK, true), 24)
+        center(label("خطوة واحدة وتبدأ مذاكرتك", 14f, GREY), 6)
         val mail = field("البريد الإلكتروني", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
         val pass = field("كلمة السر", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        if (!google) { box.put(mail, 18); box.put(pass) }
-        val spin = ProgressBar(context).apply { visibility = GONE }
-        box.addView(spin, LinearLayout.LayoutParams(dp(44), dp(44)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(16) })
         var busy = false
-        box.put(button("دخول", 0xFF2E8BFF.toInt(), 0xFF1F5FE0.toInt()) { b ->
-            if (busy) return@button
-            if (!google && !android.util.Patterns.EMAIL_ADDRESS.matcher(mail.text).matches()) mail.error = "اكتب إيميل صحيح"
-            else if (!google && pass.text.length < 6) pass.error = "6 حروف على الأقل"
-            else {
-                busy = true; keyboardOff(); b.visibility = INVISIBLE; spin.visibility = VISIBLE
-                postDelayed({ spin.visibility = GONE; b.visibility = VISIBLE; b.text = "✓  تم" }, 1300)
-                postDelayed({ closeSheet { step(0) } }, 2100)
-            }
-        }, 18)
+        fun go(b: TextView) {
+            if (busy) return
+            busy = true; keyboardOff(); b.text = "◌  بندخّلك…"
+            postDelayed({ b.text = "✓  تم" }, 1300)
+            postDelayed({ closeSheet { step(0) } }, 2100)
+        }
+        if (!withGoogle) {
+            box.put(mail, 24); box.put(pass, 12)
+            box.put(button("إنشاء الحساب", 0xFF26262E.toInt(), 0xFF0B0B0F.toInt()) { b ->
+                if (!android.util.Patterns.EMAIL_ADDRESS.matcher(mail.text).matches()) mail.error = "اكتب إيميل صحيح"
+                else if (pass.text.length < 6) pass.error = "6 حروف على الأقل"
+                else go(b)
+            }, 20)
+            center(label("أو", 13f, GREY), 12)
+        }
+        lateinit var g: TextView
+        g = google { go(g) }
+        box.put(g, if (withGoogle) 28 else 12)
+        center(label("نسخة تجربة: مفيش حساب بيتعمل", 12f, GREY), 16)
         shade.addView(box, LayoutParams(-1, -2, Gravity.BOTTOM))
+        shade.setOnClickListener { closeSheet() }
         addView(shade, LayoutParams(-1, -1))
         sheet = shade
         shade.alpha = 0f; shade.animate().alpha(1f).setDuration(250).start()
-        box.translationY = 500 * d
-        box.animate().translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(2f)).start()
+        box.translationY = 600 * d
+        box.animate().translationY(0f).setDuration(480).setInterpolator(DecelerateInterpolator(2.2f)).start()
     }
 
     private fun closeSheet(then: () -> Unit = {}) {
@@ -145,6 +158,10 @@ class RegisterView(context: Context) : FrameLayout(context) {
         clear()
         bg.show(intArrayOf(0, 1, 3)[i])
         body.put(label("كمّل\nحسابك", 15f, Color.WHITE, true), 0)
+        val bar = LinearLayout(context)
+        for (k in 0..2) bar.addView(View(context).apply { background = shape(if (k <= i) Color.WHITE else 0x55FFFFFF, r = 3) },
+            LinearLayout.LayoutParams(0, dp(5), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+        body.put(bar, 14)
         body.space()
         for (k in 0 until i) body.put(label("✓  ${titles[k]}", 14f, GREY), 10)
         body.put(label(titles[i], 26f, INK, true), 20)
@@ -216,20 +233,27 @@ class RegisterView(context: Context) : FrameLayout(context) {
             val move = ((time - n - .55f) / .45f).coerceIn(0f, 1f)
             val f = move * move * move * (move * (move * 6 - 15) + 10)
             show((if (move > 0f) n + 1 else n) % 4)
-            val right = width - 24 * d
+            paint.typeface = context.resources.readex(700); paint.textAlign = Paint.Align.CENTER
+            val mid = width / 2f
             for (k in -2..3) {
                 val off = k - f
-                val alpha = (255 * (1f - .68f * kotlin.math.abs(off)).coerceIn(0f, 1f)).toInt()
+                val near = (1f - kotlin.math.abs(off)).coerceIn(0f, 1f)
+                val alpha = (255 * (1f - .7f * kotlin.math.abs(off)).coerceIn(0f, 1f)).toInt()
                 if (alpha == 0) continue
                 val item = Math.floorMod(n + k, 4)
-                val y = height * .24f + off * 64 * d
+                val y = height * .27f + off * 62 * d
                 paint.color = Color.WHITE; paint.alpha = alpha
-                c.drawRoundRect(right - 44 * d, y - 22 * d, right, y + 22 * d, 13 * d, 13 * d, paint)
-                paint.textSize = 34 * d; paint.typeface = Typeface.DEFAULT_BOLD; paint.textAlign = Paint.Align.RIGHT
-                c.drawText(names[item], right - 58 * d, y + 12 * d, paint)
-                c.save(); c.translate(right - 34 * d, y - 12 * d); c.scale(d, d)
-                glyph(c, paint, item, colors[item], alpha)
-                c.restore()
+                paint.textSize = (24 + 18 * near) * d
+                c.drawText(names[item], mid, y + paint.textSize * .34f, paint)
+                if (near > 0f) { // أيقونة الميزة الحالية فوقها
+                    val a = (255 * near).toInt()
+                    val top = height * .27f - 156 * d
+                    paint.color = Color.WHITE; paint.alpha = a
+                    c.drawRoundRect(mid - 34 * d, top, mid + 34 * d, top + 68 * d, 22 * d, 22 * d, paint)
+                    c.save(); c.translate(mid - 18 * d, top + 16 * d); c.scale(1.5f * d, 1.5f * d)
+                    glyph(c, paint, item, colors[item], a)
+                    c.restore()
+                }
             }
         }
 
