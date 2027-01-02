@@ -32,11 +32,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
         postDelayed({ welcome() }, 500)
     }
 
-    private fun keyboard(h: Int) {
-        if (paddingBottom == h) return
-        setPadding(0, 0, 0, h)
-        body.findViewWithTag<View>("art")?.visibility = if (h > 0) GONE else VISIBLE
-    }
+    private fun keyboard(h: Int) { if (paddingBottom != h) setPadding(0, 0, 0, h) }
 
     private val watch = ViewTreeObserver.OnGlobalLayoutListener {
         if (android.os.Build.VERSION.SDK_INT < 30) {
@@ -85,7 +81,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
     private fun keyboardOff() =
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)
 
-    private fun clear() { keyboardOff(); body.removeAllViews(); body.setPadding(dp(24), dp(48), dp(24), dp(28)) }
+    private fun clear(hide: Boolean = true) { if (hide) keyboardOff(); body.removeAllViews(); body.setPadding(dp(24), dp(48), dp(24), dp(28)) }
 
     private fun rise() {
         for (i in 0 until body.childCount) body.getChildAt(i).apply {
@@ -134,7 +130,6 @@ class RegisterView(context: Context) : FrameLayout(context) {
     private val hints = listOf("الاسم الثلاثي زي ما هو في المدرسة", "هنستخدمه في دخولك على حسابك",
         "علشان نطمّنه على مستواك", "هنجهّزلك محتوى سنتك", "لو في حاجة غلط دوس عليها")
     private val names2 = listOf("الاسم", "موبايلك", "ولي الأمر", "السنة")
-    private val values = Array(4) { "" }
     private var current = -1
 
     private fun valid(i: Int, v: String) = when (i) {
@@ -145,15 +140,13 @@ class RegisterView(context: Context) : FrameLayout(context) {
     private fun open(i: Int) {
         current = i; busy = false
         systemUiVisibility = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        clear()
+        clear(i > 2)
         bg.calm(); bg.tone(0)
         val bar = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         bar.addView(icon(BACK, Color.WHITE, INK) { back() }.apply { elevation = 2 * d }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        for (k in 0..4) bar.addView(View(context).apply { background = shape(if (k <= i) INK else 0xFFDCDCE2.toInt(), r = 3) },
-            LinearLayout.LayoutParams(0, dp(5), 1f).apply { marginStart = dp(6) })
+        for (k in 0..4) bar.addView(segment(k, i), LinearLayout.LayoutParams(0, dp(5), 1f).apply { marginStart = dp(6) })
         body.put(bar, 0)
-        body.put(label(if (i < 4) "خطوة ${i + 1} من 4" else "آخر خطوة", 13f, 0xFF1470F0.toInt(), true), 28)
-        body.put(label(titles[i], 30f, INK, true), 6)
+        body.put(label(titles[i], 30f, INK, true), 34)
         body.put(label(hints[i], 14f, GREY), 6)
         when (i) {
             3 -> {
@@ -174,7 +167,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
                     setPadding(dp(18), dp(12), dp(18), dp(12)); setOnClickListener { open(k) }
                 }, 10)
                 body.space()
-                body.addView(Hold(context), LinearLayout.LayoutParams(-1, dp(62)).apply { topMargin = dp(20) })
+                body.put(button("تأكيد وإنشاء الحساب", Color.WHITE, fg = INK) { setup() }, 20)
             }
             else -> typing(i)
         }
@@ -186,14 +179,12 @@ class RegisterView(context: Context) : FrameLayout(context) {
             if (i == 0) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS else InputType.TYPE_CLASS_PHONE).apply {
             textSize = 21f; typeface = resources.readex(600); background = frame(0xFFE6E6EC.toInt())
             setPadding(dp(20), dp(20), dp(20), dp(20)); isSingleLine = true
-            if (i > 0) filters = arrayOf(android.text.InputFilter.LengthFilter(11))
+            if (i > 0) filters = arrayOf(android.text.InputFilter.LengthFilter(16))
         }
         val note = label("", 13f, GREY)
-        val art = Hero(context, i)
-        val chips = LinearLayout(context)
         val next = button("التالي", Color.WHITE, fg = INK) { }
         fun update(typed: Boolean) {
-            val v = input.text.toString()
+            val v = clean(i, input.text.toString())
             val ok = valid(i, v)
             val fill = if (i == 0) v.trim().split(Regex("\\s+")).count { it.length >= 2 } / 3f else v.length / 11f
             note.text = when {
@@ -204,40 +195,19 @@ class RegisterView(context: Context) : FrameLayout(context) {
                 i == 0 && v.isNotBlank() -> "اكتب اسمك الثلاثي"
                 else -> ""
             }
-            if (i == 0) {
-                val parts = v.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(3)
-                while (chips.childCount > parts.size) chips.removeViewAt(chips.childCount - 1)
-                parts.forEachIndexed { k, word ->
-                    val chip = chips.getChildAt(k) as TextView? ?: label("", 14f, Color.WHITE, true).also {
-                        it.background = shape(INK, r = 20); it.setPadding(dp(16), dp(8), dp(16), dp(8))
-                        chips.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-                        it.scaleX = .4f; it.scaleY = .4f
-                        it.animate().scaleX(1f).scaleY(1f).setDuration(380)
-                            .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
-                    }
-                    chip.text = word
-                }
-            } else {
-                val company = mapOf("010" to ("فودافون" to 0xFFE60000), "011" to ("اتصالات" to 0xFF6A9A1F),
-                    "012" to ("أورنج" to 0xFFFF7900), "015" to ("WE" to 0xFF5C2D91))[v.take(3)]
-                if (company == null) chips.removeAllViews() else if (chips.childCount == 0 || (chips.getChildAt(0) as TextView).text != company.first) {
-                    chips.removeAllViews()
-                    chips.addView(label(company.first, 14f, Color.WHITE, true).apply {
-                        background = shape(company.second.toInt(), r = 20); setPadding(dp(16), dp(8), dp(16), dp(8))
-                        alpha = 0f; translationY = 12 * d; animate().alpha(1f).translationY(0f).setDuration(350).start()
-                    })
-                }
-            }
-            art.hit(typed)
             note.setTextColor(if (ok) 0xFF16A34A.toInt() else GREY)
             next.setTextColor(if (ok) INK else GREY)
             next.animate().alpha(if (ok) 1f else .85f).scaleX(if (ok) 1f else .97f).setDuration(260).start()
             input.background = frame(when { ok -> 0xFF17C964.toInt(); i > 0 && v.length == 11 -> 0xFFFF3B53.toInt(); else -> INK })
             bg.feel(fill.coerceIn(0f, 1f), ok, i > 0 && v.length == 11 && !ok)
             if (typed) bg.kick(fill, false)
+            if (typed && ok && i > 0) {
+                val seen = input.text.toString()
+                input.postDelayed({ if (current == i && input.text.toString() == seen) input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT) }, 650)
+            }
         }
         fun go() {
-            val v = input.text.toString().trim()
+            val v = clean(i, input.text.toString())
             if (busy) return
             if (!valid(i, v)) {
                 bg.feel(1f, false, true)
@@ -246,10 +216,11 @@ class RegisterView(context: Context) : FrameLayout(context) {
                     .setInterpolator(android.view.animation.CycleInterpolator(3f)).withEndAction { input.translationX = 0f }.start()
                 return
             }
-            busy = true; values[i] = v; keyboardOff()
-            postDelayed({ if (current == i) open(i + 1) }, 250)
+            busy = true; values[i] = v; Buzz.light(context)
+            leave { if (current == i) open(i + 1) }
         }
         next.setOnClickListener { Buzz.tap(context); go() }
+        if (i < 2) input.setAutofillHints(if (i == 0) "personName" else View.AUTOFILL_HINT_PHONE)
         input.setText(values[i]); input.setSelection(input.text.length)
         input.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
         input.setOnEditorActionListener { _, _, _ -> go(); true }
@@ -261,11 +232,6 @@ class RegisterView(context: Context) : FrameLayout(context) {
         body.put(label(if (i == 0) "الاسم بالكامل" else "رقم الموبايل", 12f, INK, true), 30)
         body.put(input, 8)
         body.put(note, 10)
-        body.put(chips, 8)
-        body.space()
-        art.tag = "art"
-        art.visibility = if (paddingBottom > 0) GONE else VISIBLE
-        body.addView(art, LinearLayout.LayoutParams(-1, dp(170)))
         body.space()
         body.put(next, 20)
         update(false)
@@ -274,7 +240,30 @@ class RegisterView(context: Context) : FrameLayout(context) {
                 input.requestFocus()
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, 0)
             }
-        }, 500)
+        }, 60)
+    }
+
+    private fun segment(k: Int, i: Int) = View(context).apply {
+        val clip = android.graphics.drawable.ClipDrawable(shape(INK, r = 3), Gravity.RIGHT, android.graphics.drawable.ClipDrawable.HORIZONTAL)
+        background = android.graphics.drawable.LayerDrawable(arrayOf(shape(0xFFDCDCE2.toInt(), r = 3), clip))
+        clip.level = if (k < i) 10000 else 0
+        if (k == i) ValueAnimator.ofInt(0, 10000).apply {
+            duration = 700; startDelay = 150; interpolator = EASE
+            addUpdateListener { clip.level = it.animatedValue as Int }
+            start()
+        }
+    }
+
+    private fun leave(then: () -> Unit) {
+        body.animate().alpha(0f).translationX(48 * d).setStartDelay(0).setDuration(190).withEndAction {
+            body.alpha = 1f; body.translationX = 0f; then()
+        }.start()
+    }
+
+    private fun clean(i: Int, raw: String): String {
+        if (i == 0) return raw.trim().replace(Regex("\\s+"), " ")
+        val digits = raw.mapNotNull { Character.digit(it, 10).takeIf { n -> n >= 0 } }.joinToString("")
+        return if (digits.startsWith("201")) "0" + digits.substring(2) else if (digits.startsWith("00201")) "0" + digits.substring(4) else digits
     }
 
     private fun back() {
@@ -295,25 +284,11 @@ class RegisterView(context: Context) : FrameLayout(context) {
         body.put(status, 20)
         body.space()
         postDelayed({
-            spin.visibility = GONE; Buzz.done(context); bg.feel(0f, true, false)
+            spin.visibility = GONE; val first = values[0].substringBefore(' '); values.fill(""); Buzz.done(context); bg.feel(0f, true, false)
             val done = Mark(context, CHECK, Color.WHITE)
             body.addView(done, body.indexOfChild(status), LinearLayout.LayoutParams(dp(112), dp(112)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            status.text = "أهلًا يا ${values[0].substringBefore(' ')}\nحسابك جاهز"
-            done.visibility = GONE
-            status.text = "أهلًا يا ${values[0].substringBefore(' ')}"
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(22), dp(24), dp(22))
-                background = shape(0xFF23232E.toInt(), 0xFF0B0B10.toInt(), r = 28); elevation = 18 * d
-            }
-            card.put(label("BY HIM  •  كارت الطالب", 12f, 0xFF7FE7FF.toInt(), true), 0)
-            card.put(label(values[0], 24f, Color.WHITE, true), 34)
-            card.put(label(values[3], 14f, 0xFFB9B9C6.toInt()), 4)
-            card.put(label("ولي الأمر  ${values[2]}", 13f, 0xFFB9B9C6.toInt()), 24)
-            body.addView(card, body.indexOfChild(status) + 1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(28) })
-            card.cameraDistance = 9000 * d; card.rotationY = -90f; card.alpha = 0f
-            card.animate().rotationY(0f).alpha(1f).setStartDelay(200).setDuration(900).setInterpolator(EASE).start()
-            addView(Confetti(context), LayoutParams(-1, -1))
-            body.put(button("ابدأ مذاكرتك", Color.WHITE, fg = INK) { onClose() }, 0)
+            status.text = "أهلًا يا $first\nحسابك جاهز"
+            body.put(button("ابدأ", Color.WHITE, fg = INK) { onClose() }, 0)
         }, 2400)
     }
 
@@ -327,6 +302,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
         viewTreeObserver.addOnGlobalLayoutListener(watch); requestApplyInsets() }
 
     private companion object {
+        val values = Array(4) { "" }
         const val CLOSE = 0
         const val BACK = 1
         const val CHECK = 2
@@ -386,99 +362,6 @@ class RegisterView(context: Context) : FrameLayout(context) {
         }
     }
 
-    /** رسمة الخطوة: أيقونة عايمة وحواليها موجات بتطلع مع كل حرف. */
-    private inner class Hero(context: Context, private val step: Int) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-        private var last = 0L
-        fun hit(typed: Boolean) { if (typed) last = android.os.SystemClock.uptimeMillis(); invalidate() }
-
-        override fun onDraw(c: Canvas) {
-            val now = android.os.SystemClock.uptimeMillis()
-            val x = width / 2f
-            val y = height / 2f + kotlin.math.sin(now / 600.0).toFloat() * 5 * d
-            val wave = ((now - last) / 700f).coerceIn(0f, 1f)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 2 * d; paint.color = colors[step]
-            for (k in 0..1) {
-                paint.alpha = (150 * (1f - wave) / (k + 1)).toInt()
-                c.drawCircle(x, y, (46 + wave * 34 + k * 14) * d, paint)
-            }
-            paint.style = Paint.Style.FILL; paint.color = Color.WHITE
-            c.drawCircle(x, y, 46 * d, paint)
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = 4 * d; paint.color = colors[step]
-            c.save(); c.translate(x, y); c.scale(d, d); paint.strokeWidth = 4f
-            when (step) {
-                0 -> { c.drawCircle(0f, -9f, 10f, paint); c.drawArc(-18f, 6f, 18f, 40f, 180f, 180f, false, paint) }
-                1 -> { c.drawRoundRect(-13f, -22f, 13f, 22f, 6f, 6f, paint); c.drawLine(-4f, 15f, 4f, 15f, paint) }
-                else -> {
-                    c.drawCircle(-9f, -8f, 8f, paint); c.drawCircle(12f, -3f, 6f, paint)
-                    c.drawArc(-23f, 5f, 5f, 35f, 180f, 180f, false, paint); c.drawArc(2f, 8f, 22f, 30f, 180f, 180f, false, paint)
-                }
-            }
-            c.restore()
-            postInvalidateOnAnimation()
-        }
-    }
-
-    /** اضغط واستنى لحد ما الزرار يتملى. */
-    private inner class Hold(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = resources.readex(700) }
-        private var fill = 0f
-        private var run: ValueAnimator? = null
-        init { minimumHeight = dp(62); elevation = 0f }
-
-        private fun to(end: Float, time: Long) {
-            run?.cancel()
-            run = ValueAnimator.ofFloat(fill, end).apply {
-                duration = time
-                addUpdateListener {
-                    fill = it.animatedValue as Float; invalidate()
-                    if (fill >= 1f) { Buzz.done(context); setup() }
-                }
-                start()
-            }
-        }
-
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { parent.requestDisallowInterceptTouchEvent(true); Buzz.light(context); to(1f, (1100 * (1 - fill)).toLong()) }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (fill < 1f) to(0f, 250)
-            }
-            return true
-        }
-
-        override fun performClick(): Boolean { setup(); return true }
-
-        override fun onDraw(c: Canvas) {
-            val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
-            paint.color = Color.WHITE; c.drawRoundRect(0f, 0f, w, h, r, r, paint)
-            c.save(); c.clipRect(w * (1 - fill), 0f, w, h)
-            paint.color = INK; c.drawRoundRect(0f, 0f, w, h, r, r, paint); c.restore()
-            paint.textSize = 17 * d; paint.color = if (fill > .5f) Color.WHITE else INK
-            c.drawText(if (fill > 0f) "خليك ضاغط…" else "اضغط مطوّلًا للتأكيد", w / 2, h / 2 + 6 * d, paint)
-        }
-    }
-
-    private inner class Confetti(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val born = android.os.SystemClock.uptimeMillis()
-        private val bits = List(90) { FloatArray(4) { Math.random().toFloat() } }
-
-        override fun onDraw(c: Canvas) {
-            val t = (android.os.SystemClock.uptimeMillis() - born) / 1000f
-            if (t > 3f) return
-            for ((i, b) in bits.withIndex()) {
-                val x = b[0] * width + kotlin.math.sin(t * 4 + b[2] * 6) * 18 * d
-                val y = -b[1] * height * .6f + t * height * (.45f + b[3] * .35f)
-                paint.color = if (i % 5 == 4) Color.WHITE else colors[i % 4]
-                paint.alpha = (255 * (3f - t).coerceIn(0f, 1f)).toInt()
-                c.save(); c.rotate(t * 300 * (b[2] - .5f), x, y)
-                c.drawRoundRect(x - 4 * d, y - 6 * d, x + 4 * d, y + 6 * d, 2 * d, 2 * d, paint)
-                c.restore()
-            }
-            postInvalidateOnAnimation()
-        }
-    }
-
     // ---------- النور ----------
     private inner class Back(context: Context) : View(context) {
         private val light = intArrayOf(0xFF14D6F7.toInt(), 0xFFFFBE0B.toInt(), 0xFFFF6FA8.toInt(), 0xFF9D4BFF.toInt())
@@ -503,24 +386,6 @@ class RegisterView(context: Context) : FrameLayout(context) {
                 startDelay = delay; duration = time; interpolator = android.view.animation.PathInterpolator(.6f, 0f, .2f, 1f)
                 addUpdateListener { v -> val f = v.animatedValue as Float; at = FloatArray(5) { from[it] + (to[it] - from[it]) * f }; invalidate() }
                 start()
-            }
-        }
-
-        private fun about(c: Canvas, i: Int, alpha: Float) {
-            val y = height * .3f + 180 * d
-            val text = listOf("شرح كل درس وترجعله في أي وقت", "امتحن نفسك واعرف مستواك",
-                "درجاتك وتقدمك قدامك أول بأول", "أي سؤال يقف معاك، JIN يرد")[i]
-            paint.textSize = 14 * d
-            val half = paint.measureText(text) / 2 + 18 * d
-            paint.color = Color.BLACK; paint.alpha = (70 * alpha).toInt()
-            c.drawRoundRect(width / 2f - half, y - 24 * d, width / 2f + half, y + 14 * d, 19 * d, 19 * d, paint)
-            paint.color = Color.WHITE; paint.alpha = (255 * alpha).toInt()
-            c.drawText(text, width / 2f, y, paint)
-            for (k in 0..3) {
-                val x = width / 2f + (1.5f - k) * 16 * d
-                val wide = if (k == i) 10 * d else 3 * d
-                paint.alpha = if (k == i) 255 else 110
-                c.drawRoundRect(x - wide / 2 - d, y + 30 * d, x + wide / 2 + d, y + 35 * d, 3 * d, 3 * d, paint)
             }
         }
 
@@ -638,13 +503,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
             c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
             paint.shader = null
             if (flip > .5f) react(c)
-            if (spinning) {
-                words(c)
-                val time = (android.os.SystemClock.uptimeMillis() - since) / 2000f
-                val part = time - time.toInt()
-                about(c, time.toInt() % 4, (kotlin.math.min(part / .15f, (.75f - part) / .15f)).coerceIn(0f, 1f))
-                postInvalidateOnAnimation()
-            }
+            if (spinning) { words(c); postInvalidateOnAnimation() }
         }
     }
 

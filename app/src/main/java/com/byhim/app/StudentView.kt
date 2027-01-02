@@ -29,7 +29,7 @@ class StudentView(activity: Activity, from: Bitmap?, spot: android.graphics.Rect
     }
 
     private fun showRegister() {
-        val reg = SignupView(context)
+        val reg = RegisterView(context)
         reg.onClose = { removeView(reg) }
         addView(reg, LayoutParams(-1, -1))
     }
