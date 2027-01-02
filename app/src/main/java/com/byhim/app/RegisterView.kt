@@ -80,53 +80,15 @@ class RegisterView(context: Context) : FrameLayout(context) {
     }
 
     // ---------- المميزات ----------
-    private val about = listOf(
-        "شرح كل وحدة مترتب، وتكمّل من مكان ما وقفت.",
-        "حل امتحانك من الموبايل واعرف درجتك.",
-        "تابع مستواك ونقط قوتك بعد كل امتحان.",
-        "اسأل في أي نقطة وقفت قدامك.")
-    private var feature = 0
-    private var slot: LinearLayout? = null
-    private val next = object : Runnable {
-        override fun run() {
-            val box = slot ?: return
-            box.animate().alpha(0f).translationY(-12 * d).setDuration(220).withEndAction {
-                if (slot !== box) return@withEndAction
-                feature = (feature + 1) % 4
-                fill(box); bg.show(feature)
-                box.translationY = 16 * d
-                box.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(DecelerateInterpolator()).start()
-            }.start()
-            postDelayed(this, 2600)
-        }
-    }
-
-    private fun row(i: Int) = LinearLayout(context).apply {
-        gravity = Gravity.CENTER_VERTICAL; alpha = .35f
-        addView(Icon(context, i, GREY), LinearLayout.LayoutParams(dp(20), dp(20)))
-        addView(label(names[i], 14f, INK), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
-    }
-
-    private fun fill(box: LinearLayout) {
-        box.removeAllViews()
-        for (k in 0 until feature) box.put(row(k), 14)
-        box.addView(Icon(context, feature, colors[feature]), LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(22) })
-        box.put(label(names[feature], 26f, INK, true), 10)
-        box.put(label(about[feature], 14f, GREY), 4)
-        for (k in feature + 1..3) box.put(row(k), 14)
-    }
-
     private fun welcome() {
         clear()
-        body.put(label("BY HIM", 15f, Color.WHITE, true), 0)
+        bg.wheel(true)
         body.space()
-        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; minimumHeight = dp(260) }
-        slot = box; fill(box)
-        body.put(box, 0)
-        body.put(button("تسجيل", 0xFF26262E.toInt(), 0xFF0B0B0F.toInt()) { openSheet(false) }, 28)
+        body.put(label("مذاكرتك،\nبشكل تاني", 30f, INK, true), 0)
+        body.put(label("كل اللي محتاجه في مكان واحد", 15f, GREY), 6)
+        body.put(button("تسجيل", 0xFF26262E.toInt(), 0xFF0B0B0F.toInt()) { openSheet(false) }, 24)
         body.put(button("G   تسجيل بجوجل", 0xFF17C7F5.toInt(), 0xFF1456E8.toInt()) { openSheet(true) })
         rise()
-        postDelayed(next, 2600)
     }
 
     // ---------- شيت الدخول ----------
@@ -179,7 +141,7 @@ class RegisterView(context: Context) : FrameLayout(context) {
     private val titles = listOf("اسمك", "سنتك الدراسية", "رقم ولي الأمر")
 
     private fun step(i: Int) {
-        slot = null; removeCallbacks(next)
+        bg.wheel(false)
         clear()
         bg.show(intArrayOf(0, 1, 3)[i])
         body.put(label("كمّل\nحسابك", 15f, Color.WHITE, true), 0)
@@ -242,6 +204,34 @@ class RegisterView(context: Context) : FrameLayout(context) {
         private var mix = 1f
         private var anim: ValueAnimator? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var spinning = false
+        private var since = 0L
+
+        fun wheel(on: Boolean) { spinning = on; since = android.os.SystemClock.uptimeMillis(); invalidate() }
+
+        /** المميزات بتلف فوق بنعومة ولون الهالة ماشي معاها. */
+        private fun words(c: Canvas) {
+            val time = (android.os.SystemClock.uptimeMillis() - since) / 2000f
+            val n = time.toInt()
+            val move = ((time - n - .55f) / .45f).coerceIn(0f, 1f)
+            val f = move * move * move * (move * (move * 6 - 15) + 10)
+            show((if (move > 0f) n + 1 else n) % 4)
+            val right = width - 24 * d
+            for (k in -2..3) {
+                val off = k - f
+                val alpha = (255 * (1f - .68f * kotlin.math.abs(off)).coerceIn(0f, 1f)).toInt()
+                if (alpha == 0) continue
+                val item = Math.floorMod(n + k, 4)
+                val y = height * .24f + off * 64 * d
+                paint.color = Color.WHITE; paint.alpha = alpha
+                c.drawRoundRect(right - 44 * d, y - 22 * d, right, y + 22 * d, 13 * d, 13 * d, paint)
+                paint.textSize = 34 * d; paint.typeface = Typeface.DEFAULT_BOLD; paint.textAlign = Paint.Align.RIGHT
+                c.drawText(names[item], right - 58 * d, y + 12 * d, paint)
+                c.save(); c.translate(right - 34 * d, y - 12 * d); c.scale(d, d)
+                glyph(c, paint, item, colors[item], alpha)
+                c.restore()
+            }
+        }
 
         fun show(i: Int) {
             if (i == current) return
@@ -267,27 +257,23 @@ class RegisterView(context: Context) : FrameLayout(context) {
         override fun onDraw(c: Canvas) {
             c.drawColor(0xFFF7F7F9.toInt())
             halo(c, previous, 1f - mix, 1f)
-            halo(c, current, mix, mix)
+            halo(c, current, mix, 1f)
+            if (spinning) { words(c); postInvalidateOnAnimation() }
         }
     }
 
-    /** أيقونة الميزة: تشغيل، قلم، أعمدة، نجمة. */
-    private inner class Icon(context: Context, private val i: Int, private val color: Int) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c: Canvas) {
-            c.scale(width / 24f, height / 24f)
-            paint.color = color
-            fun path(vararg p: Float) = Path().apply {
-                moveTo(p[0], p[1])
-                for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1])
-                close()
-            }
-            when (i) {
-                0 -> c.drawPath(path(5f, 2f, 22f, 12f, 5f, 22f), paint)
-                1 -> c.drawPath(path(2f, 22f, 4f, 15f, 16f, 3f, 21f, 8f, 9f, 20f), paint)
-                2 -> for (j in 0..2) c.drawRoundRect(3f + j * 7, 15f - j * 6, 7f + j * 7, 22f, 1.5f, 1.5f, paint)
-                else -> c.drawPath(path(12f, 1f, 15f, 9f, 23f, 12f, 15f, 15f, 12f, 23f, 9f, 15f, 1f, 12f, 9f, 9f), paint)
-            }
+    private fun glyph(c: Canvas, paint: Paint, i: Int, color: Int, alpha: Int) {
+        paint.color = color; paint.alpha = alpha
+        fun path(vararg p: Float) = Path().apply {
+            moveTo(p[0], p[1])
+            for (j in 2 until p.size step 2) lineTo(p[j], p[j + 1])
+            close()
+        }
+        when (i) {
+            0 -> c.drawPath(path(6f, 3f, 21f, 12f, 6f, 21f), paint)
+            1 -> c.drawPath(path(3f, 21f, 5f, 15f, 16f, 4f, 20f, 8f, 9f, 19f), paint)
+            2 -> for (j in 0..2) c.drawRoundRect(3f + j * 7, 15f - j * 6, 7f + j * 7, 21f, 1.5f, 1.5f, paint)
+            else -> c.drawPath(path(12f, 1f, 15f, 9f, 23f, 12f, 15f, 15f, 12f, 23f, 9f, 15f, 1f, 12f, 9f, 9f), paint)
         }
     }
 }
